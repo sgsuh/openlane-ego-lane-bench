@@ -1398,7 +1398,8 @@ int FeatureSelection::selectLaneFeatureInROI(std::shared_ptr<CameraCalibration>&
 			prev_feature_v = lane_feature[closest_index].end_point_y_;
 		}
 
-		stop_flag = 0;
+		// Nothing to connect if no feature has been selected
+		stop_flag = detected_lane_feature.empty() ? 1 : 0;
 
 		while(stop_flag == 0) {
 			// Connect the next lane feature

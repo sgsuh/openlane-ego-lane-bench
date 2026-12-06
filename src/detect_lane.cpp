@@ -74,6 +74,9 @@ LaneDetector::LaneDetector(const Eigen::Matrix3f& intrinsic, const Eigen::Matrix
 	curve_param_.num_left_tracked_feature_  = 0;
 	curve_param_.num_right_tracked_feature_ = 0;
 
+	curve_param_.left_track_valid_  = 0;
+	curve_param_.right_track_valid_ = 0;
+
 	left_curve_valid_flag_  = 0;
 	right_curve_valid_flag_ = 0;
 
