@@ -1,0 +1,20 @@
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: openlane-ego-lane-bench:dev
+    working_dir: /workspace
+    command: sleep infinity
+    volumes:
+      - .:/workspace
+      # OpenLane dataset (read-only). Override with OPENLANE_ROOT=<path> docker compose up -d
+      - ${OPENLANE_ROOT:-/mnt/d/openlane}:/data/openlane:ro
+      # WSLg display for --visualize
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - /mnt/wslg:/mnt/wslg
+    environment:
+      - DISPLAY=${DISPLAY:-:0}
+      - WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0}
+      - XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir
+      - PULSE_SERVER=/mnt/wslg/PulseServer

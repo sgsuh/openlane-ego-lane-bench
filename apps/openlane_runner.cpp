@@ -1,0 +1,308 @@
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+#include <opencv2/opencv.hpp>
+
+#include "detect_lane.h"
+
+namespace fs = std::filesystem;
+
+namespace {
+struct Options {
+	fs::path    data_root = "/data/openlane";
+	std::string split     = "validation";
+	fs::path    output_dir = "output";
+	std::string segment;
+	int         max_segments = -1;
+	bool        visualize    = false;
+	fs::path    save_vis_dir;
+};
+
+struct Frame {
+	std::string     timestamp;
+	fs::path        label_path;
+	fs::path        image_path;
+	Eigen::Matrix4f pose;
+	float           vehicle_speed;  // km/h
+	float           yaw_rate;       // deg/s
+};
+
+// File name timestamps are in units of 10 ns
+constexpr double g_timestamp_to_sec = 1e-8;
+
+void printUsage(const char* program) {
+	std::cout << "Usage: " << program << " [options]\n"
+	          << "  --data-root <dir>     OpenLane root directory (default: /data/openlane)\n"
+	          << "  --split <name>        training | validation (default: validation)\n"
+	          << "  --output <dir>        Output directory for predictions (default: output)\n"
+	          << "  --segment <name>      Run a single segment\n"
+	          << "  --max-segments <n>    Limit the number of segments\n"
+	          << "  --visualize           Show debug window\n"
+	          << "  --save-vis <dir>      Save debug images\n";
+}
+
+bool parseOptions(int argc, char** argv, Options& options) {
+	for(int i = 1; i < argc; ++i) {
+		std::string arg = argv[i];
+
+		auto next = [&]() -> std::string {
+			if(i + 1 >= argc) {
+				throw std::runtime_error("missing value for " + arg);
+			}
+
+			return argv[++i];
+		};
+
+		if(arg == "--data-root") {
+			options.data_root = next();
+		} else if(arg == "--split") {
+			options.split = next();
+		} else if(arg == "--output") {
+			options.output_dir = next();
+		} else if(arg == "--segment") {
+			options.segment = next();
+		} else if(arg == "--max-segments") {
+			options.max_segments = std::stoi(next());
+		} else if(arg == "--visualize") {
+			options.visualize = true;
+		} else if(arg == "--save-vis") {
+			options.save_vis_dir = next();
+		} else if(arg == "-h" || arg == "--help") {
+			printUsage(argv[0]);
+			return false;
+		} else {
+			throw std::runtime_error("unknown option: " + arg);
+		}
+	}
+
+	if(options.split != "training" && options.split != "validation") {
+		throw std::runtime_error("split must be training or validation");
+	}
+
+	return true;
+}
+
+fs::path labelDirectory(const Options& options) {
+	if(options.split == "training") {
+		return options.data_root / "lane3d_1000_training" / "training";
+	}
+
+	return options.data_root / "lane3d_1000_validation_test" / "validation";
+}
+
+fs::path imageDirectory(const Options& options) {
+	return options.data_root / "images" / "images" / options.split;
+}
+
+template <int Rows, int Cols>
+Eigen::Matrix<float, Rows, Cols> toMatrix(const nlohmann::json& node) {
+	Eigen::Matrix<float, Rows, Cols> matrix;
+
+	for(int i = 0; i < Rows; ++i) {
+		for(int j = 0; j < Cols; ++j) {
+			matrix(i, j) = node[i][j].get<float>();
+		}
+	}
+
+	return matrix;
+}
+
+nlohmann::json loadJson(const fs::path& path) {
+	std::ifstream file(path);
+
+	return nlohmann::json::parse(file);
+}
+
+float wrapAngle(float angle) {
+	return std::atan2(std::sin(angle), std::cos(angle));
+}
+
+// Estimate the vehicle speed and yaw rate from consecutive poses
+void computeEgoMotion(std::vector<Frame>& frames) {
+	const int num_frames = frames.size();
+
+	for(int i = 0; i < num_frames; ++i) {
+		// Forward difference for the first frame, backward difference for the others
+		int i0 = (i == 0) ? 0 : i - 1;
+		int i1 = (i == 0) ? std::min(1, num_frames - 1) : i;
+
+		if(i0 == i1) {
+			frames[i].vehicle_speed = 0.0f;
+			frames[i].yaw_rate      = 0.0f;
+			continue;
+		}
+
+		double dt = (std::stod(frames[i1].timestamp) - std::stod(frames[i0].timestamp)) * g_timestamp_to_sec;
+
+		const Eigen::Matrix4f& p0 = frames[i0].pose;
+		const Eigen::Matrix4f& p1 = frames[i1].pose;
+
+		float dx = p1(0, 3) - p0(0, 3);
+		float dy = p1(1, 3) - p0(1, 3);
+
+		float yaw0 = std::atan2(p0(1, 0), p0(0, 0));
+		float yaw1 = std::atan2(p1(1, 0), p1(0, 0));
+
+		frames[i].vehicle_speed = static_cast<float>(std::hypot(dx, dy) / dt * 3.6);
+		frames[i].yaw_rate      = static_cast<float>(wrapAngle(yaw1 - yaw0) / dt * 180.0 / M_PI);
+	}
+}
+
+nlohmann::json toJson(const egolane::LaneResult& result) {
+	nlohmann::json left;
+	left["curve"]      = result.left_curve_;
+	left["view_range"] = result.left_view_range_;
+	left["quality"]    = result.left_quality_;
+	left["type"]       = result.left_type_;
+	left["color"]      = result.left_color_;
+
+	nlohmann::json right;
+	right["curve"]      = result.right_curve_;
+	right["view_range"] = result.right_view_range_;
+	right["quality"]    = result.right_quality_;
+	right["type"]       = result.right_type_;
+	right["color"]      = result.right_color_;
+
+	return {{"left", left}, {"right", right}};
+}
+
+void runSegment(const Options& options, const std::string& segment) {
+	const fs::path label_dir = labelDirectory(options) / segment;
+	const fs::path image_dir = imageDirectory(options) / segment;
+
+	std::vector<Frame> frames;
+
+	for(const auto& entry : fs::directory_iterator(label_dir)) {
+		if(entry.path().extension() != ".json") {
+			continue;
+		}
+
+		Frame frame;
+		frame.timestamp  = entry.path().stem().string();
+		frame.label_path = entry.path();
+		frame.image_path = image_dir / (frame.timestamp + ".jpg");
+
+		frames.push_back(frame);
+	}
+
+	std::sort(frames.begin(), frames.end(), [](const Frame& a, const Frame& b) { return a.timestamp < b.timestamp; });
+
+	if(frames.empty()) {
+		std::cerr << "No labels in " << label_dir << std::endl;
+		return;
+	}
+
+	// Calibration is constant within a segment
+	nlohmann::json first_label = loadJson(frames.front().label_path);
+
+	Eigen::Matrix3f intrinsic = toMatrix<3, 3>(first_label["intrinsic"]);
+	Eigen::Matrix4f extrinsic = toMatrix<4, 4>(first_label["extrinsic"]);
+
+	for(auto& frame : frames) {
+		frame.pose = toMatrix<4, 4>(loadJson(frame.label_path)["pose"]);
+	}
+
+	computeEgoMotion(frames);
+
+	egolane::LaneDetector detector(intrinsic, extrinsic);
+
+	const bool draw = options.visualize || !options.save_vis_dir.empty();
+
+	detector.setVisualization(draw);
+
+	fs::create_directories(options.output_dir / options.split);
+
+	if(!options.save_vis_dir.empty()) {
+		fs::create_directories(options.save_vis_dir / segment);
+	}
+
+	std::ofstream output(options.output_dir / options.split / (segment + ".jsonl"));
+
+	double total_ms = 0.0;
+
+	for(const auto& frame : frames) {
+		cv::Mat image = cv::imread(frame.image_path.string(), cv::IMREAD_COLOR);
+
+		if(image.empty()) {
+			std::cerr << "Failed to read " << frame.image_path << std::endl;
+			continue;
+		}
+
+		if(image.cols != g_image_width || image.rows != g_image_height) {
+			cv::resize(image, image, cv::Size(g_image_width, g_image_height));
+		}
+
+		auto start = std::chrono::steady_clock::now();
+
+		detector.run(image, frame.vehicle_speed, frame.yaw_rate);
+
+		total_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+
+		nlohmann::json line = toJson(detector.getResult());
+		line["timestamp"]     = frame.timestamp;
+		line["file_path"]     = options.split + "/" + segment + "/" + frame.timestamp + ".jpg";
+		line["vehicle_speed"] = frame.vehicle_speed;
+		line["yaw_rate"]      = frame.yaw_rate;
+
+		output << line.dump() << "\n";
+
+		if(draw && !detector.getDebugImage().empty()) {
+			if(!options.save_vis_dir.empty()) {
+				cv::imwrite((options.save_vis_dir / segment / (frame.timestamp + ".jpg")).string(), detector.getDebugImage());
+			}
+
+			if(options.visualize) {
+				cv::imshow("ego lane", detector.getDebugImage());
+				cv::waitKey(1);
+			}
+		}
+	}
+
+	std::cout << segment << ": " << frames.size() << " frames, " << total_ms / frames.size() << " ms/frame" << std::endl;
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+	Options options;
+
+	try {
+		if(!parseOptions(argc, argv, options)) {
+			return 0;
+		}
+	} catch(const std::exception& e) {
+		std::cerr << e.what() << std::endl;
+		printUsage(argv[0]);
+		return 1;
+	}
+
+	std::vector<std::string> segments;
+
+	if(!options.segment.empty()) {
+		segments.push_back(options.segment);
+	} else {
+		for(const auto& entry : fs::directory_iterator(labelDirectory(options))) {
+			if(entry.is_directory()) {
+				segments.push_back(entry.path().filename().string());
+			}
+		}
+
+		std::sort(segments.begin(), segments.end());
+	}
+
+	if(options.max_segments > 0 && static_cast<int>(segments.size()) > options.max_segments) {
+		segments.resize(options.max_segments);
+	}
+
+	for(const auto& segment : segments) {
+		runSegment(options, segment);
+	}
+
+	return 0;
+}
