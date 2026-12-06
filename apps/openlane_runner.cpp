@@ -22,6 +22,7 @@ struct Options {
 	std::string segment;
 	int         max_segments = -1;
 	bool        visualize    = false;
+	std::string intensity    = "rg";
 	fs::path    save_vis_dir;
 };
 
@@ -44,6 +45,7 @@ void printUsage(const char* program) {
 	          << "  --output <dir>        Output directory for predictions (default: output)\n"
 	          << "  --segment <name>      Run a single segment\n"
 	          << "  --max-segments <n>    Limit the number of segments\n"
+	          << "  --intensity <bg|rg>   Intensity image channels: (B+G)/2 or (R+G)/2 (default: rg)\n"
 	          << "  --visualize           Show debug window\n"
 	          << "  --save-vis <dir>      Save debug images\n";
 }
@@ -70,6 +72,8 @@ bool parseOptions(int argc, char** argv, Options& options) {
 			options.segment = next();
 		} else if(arg == "--max-segments") {
 			options.max_segments = std::stoi(next());
+		} else if(arg == "--intensity") {
+			options.intensity = next();
 		} else if(arg == "--visualize") {
 			options.visualize = true;
 		} else if(arg == "--save-vis") {
@@ -84,6 +88,10 @@ bool parseOptions(int argc, char** argv, Options& options) {
 
 	if(options.split != "training" && options.split != "validation") {
 		throw std::runtime_error("split must be training or validation");
+	}
+
+	if(options.intensity != "bg" && options.intensity != "rg") {
+		throw std::runtime_error("intensity must be bg or rg");
 	}
 
 	return true;
@@ -216,6 +224,7 @@ void runSegment(const Options& options, const std::string& segment) {
 	const bool draw = options.visualize || !options.save_vis_dir.empty();
 
 	detector.setVisualization(draw);
+	detector.setIntensityChannels(options.intensity == "rg" ? egolane::IntensityChannels::kRedGreen : egolane::IntensityChannels::kBlueGreen);
 
 	fs::create_directories(options.output_dir / options.split);
 

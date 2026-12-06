@@ -821,9 +821,15 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 
 	// image_preprocessor_->convertBGR2Gray(image_preprocessor_->quarter_resized_image_, gray_image_);
 
+	// BGR channel indices averaged into the intensity image
+	const int channel1 = (intensity_channels_ == IntensityChannels::kRedGreen) ? 2 : 0;
+	const int channel2 = 1;
+
 	for(int i = 0; i < image_preprocessor_->quarter_resized_image_.rows; ++i) {
 		for(int j = 0; j < image_preprocessor_->quarter_resized_image_.cols; ++j) {
-			em_image_[i * image_preprocessor_->quarter_resized_image_.cols + j] = (image_preprocessor_->quarter_resized_image_.data[(i * image_preprocessor_->quarter_resized_image_.cols + j) * 3 + 0] + image_preprocessor_->quarter_resized_image_.data[(i * image_preprocessor_->quarter_resized_image_.cols + j) * 3 + 1]) / 2;
+			int index = i * image_preprocessor_->quarter_resized_image_.cols + j;
+
+			em_image_[index] = (image_preprocessor_->quarter_resized_image_.data[index * 3 + channel1] + image_preprocessor_->quarter_resized_image_.data[index * 3 + channel2]) / 2;
 		}
 	}
 

@@ -38,6 +38,12 @@ struct LaneResult {
 	int right_color_;
 };
 
+// Channels averaged into the intensity image used for edge detection
+enum class IntensityChannels {
+	kBlueGreen,  // (B + G) / 2
+	kRedGreen,   // (R + G) / 2, keeps yellow markings bright
+};
+
 class LaneDetector {
    public:
 	LaneDetector(const Eigen::Matrix3f& intrinsic, const Eigen::Matrix4f& extrinsic);
@@ -49,6 +55,8 @@ class LaneDetector {
 	LaneResult getResult() const;
 
 	void setVisualization(bool enable) { visualization_ = enable; }
+
+	void setIntensityChannels(IntensityChannels channels) { intensity_channels_ = channels; }
 
 	const cv::Mat& getDebugImage() const { return debug_image_; }
 
@@ -245,6 +253,8 @@ class LaneDetector {
 
 	int cnt_left_failure_;
 	int cnt_right_failure_;
+
+	IntensityChannels intensity_channels_ = IntensityChannels::kRedGreen;
 
 	bool    visualization_ = false;
 	cv::Mat debug_image_;

@@ -45,6 +45,9 @@ build/openlane_ego_lane --segment <segment-name> --save-vis vis
 
 # Show the debug window (requires WSLg or an X server)
 build/openlane_ego_lane --max-segments 1 --visualize
+
+# Use the original (B+G)/2 intensity image instead of the default (R+G)/2
+build/openlane_ego_lane --intensity bg
 ```
 
 Predictions are written to `output/<split>/<segment>.jsonl`, one line per frame.
@@ -107,6 +110,7 @@ python3 tools/evaluate.py --data-root /data/openlane-dev --pred output/dev/valid
 - Camera intrinsic and extrinsic parameters are read per segment from the label JSON, and the ground plane projection is built from them.
 - Images are used as-is with a pinhole model (OpenLane provides no distortion coefficients).
 - Processing runs at a quarter of 1920×1280.
+- Edge detection uses a (R+G)/2 intensity image by default. The original (B+G)/2 image leaves yellow markings with almost no contrast on asphalt; on the development subset, (R+G)/2 raises yellow lane recall from 0.00 to 0.14 and F1 from 0.275 to 0.347.
 - Lane width defaults and limits follow US roads (3.7 m default, 2.5–5.0 m range).
 - The detector assumes a flat road, so accuracy is expected to drop on slopes.
 
