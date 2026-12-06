@@ -1,5 +1,7 @@
 #include "recognize_lane_type.h"
 
+#include <algorithm>
+
 namespace egolane {
 LaneTypeRecognizer::LaneTypeRecognizer() {
 	left_dotted_lane_hysteresis_  = 0;
@@ -34,6 +36,9 @@ int LaneTypeRecognizer::recognizeLaneType(std::shared_ptr<CameraCalibration>& ca
 	float c2 = lane_param[1];
 	float c1 = lane_param[2];
 	float c0 = lane_param[3];
+
+	// Clip the region to the image: the near end of the range can be below the bottom row
+	min_v = std::min(min_v, static_cast<float>(g_image_quarter_height - 1));
 
 	// Compute the height of the region in the image coordinate
 	int lane_length = static_cast<int>(min_v - max_v);
@@ -73,7 +78,7 @@ int LaneTypeRecognizer::recognizeLaneType(std::shared_ptr<CameraCalibration>& ca
 	if(feature_ratio > dotted_lane_ratio_) {
 		// Solid line
 		lane_type = lane_type_solid_;
-	} else if(feature_ratio = 0.0f) {
+	} else if(feature_ratio == 0.0f) {
 		// None
 		lane_type = lane_type_none_;
 	} else {

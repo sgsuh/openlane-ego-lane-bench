@@ -27,7 +27,10 @@ class LaneTypeRecognizer {
 	const int lane_type_recog_max_distance_ = 30;
 
 	const float lane_type_recognition_y_error_ = 0.1f;
-	const float dotted_lane_ratio_             = 0.75f;
+	// Share of image rows in the recognition range covered by on-curve features above which a
+	// marking is solid. Lowered from 0.75: on OpenLane, dashed markings stay below 0.5 and solid
+	// markings have a median of about 0.6.
+	const float dotted_lane_ratio_             = 0.4f;
 
 	int left_dotted_lane_hysteresis_;
 	int right_dotted_lane_hysteresis_;
