@@ -83,6 +83,26 @@ Reported metrics:
 | type / color accuracy | Solid vs. dashed and white vs. yellow agreement on TP lanes with a single-line ground truth category |
 | scenarios | Per-scenario metrics from the OpenLane case lists (curve, night, intersection, ...) |
 
+## Development subset
+Running the full validation split from an external drive is I/O bound (about 50 minutes). For quick iterations, copy a small, fixed subset to a local disk.
+
+```bash
+# Re-create the subset listed in configs/dev_segments_validation.txt (30 segments, about 4 GB)
+python3 tools/make_subset.py --src /mnt/d/openlane --dst ~/data/openlane-dev \
+    --from-manifest configs/dev_segments_validation.txt
+
+# Or select a new subset: yellow-heavy segments, segments per scenario list, and random ones
+python3 tools/make_subset.py --src /mnt/d/openlane --dst ~/data/openlane-dev \
+    --count 30 --manifest configs/dev_segments_validation.txt
+```
+
+The subset is mounted at `/data/openlane-dev` in the container (`OPENLANE_DEV_ROOT` overrides the host path, default `~/data/openlane-dev`). Recreate the container after creating it for the first time.
+
+```bash
+build/openlane_ego_lane --data-root /data/openlane-dev --split validation --output output/dev
+python3 tools/evaluate.py --data-root /data/openlane-dev --pred output/dev/validation --split validation
+```
+
 ## Adaptations for OpenLane
 - Camera intrinsic and extrinsic parameters are read per segment from the label JSON, and the ground plane projection is built from them.
 - Images are used as-is with a pinhole model (OpenLane provides no distortion coefficients).

@@ -10,6 +10,8 @@ services:
       - .:/workspace
       # OpenLane dataset (read-only). Override with OPENLANE_ROOT=<path> docker compose up -d
       - ${OPENLANE_ROOT:-/mnt/d/openlane}:/data/openlane:ro
+      # Local development subset created by tools/make_subset.py (read-only)
+      - ${OPENLANE_DEV_ROOT:-${HOME}/data/openlane-dev}:/data/openlane-dev:ro
       # WSLg display for --visualize
       - /tmp/.X11-unix:/tmp/.X11-unix
       - /mnt/wslg:/mnt/wslg

@@ -1,0 +1,31 @@
+# OpenLane validation development subset (seed 0)
+segment-1071392229495085036_1844_790_1864_790_with_camera_labels  # yellow (1.00)
+segment-11406166561185637285_1753_750_1773_750_with_camera_labels  # yellow (1.00)
+segment-12306251798468767010_560_000_580_000_with_camera_labels  # yellow (1.00)
+segment-17065833287841703_2980_000_3000_000_with_camera_labels  # yellow (1.00)
+segment-17703234244970638241_220_000_240_000_with_camera_labels  # yellow (1.00)
+segment-1943605865180232897_680_000_700_000_with_camera_labels  # yellow (1.00)
+segment-3915587593663172342_10_000_30_000_with_camera_labels  # yellow (1.00)
+segment-4426410228514970291_1620_000_1640_000_with_camera_labels  # yellow (1.00)
+segment-4612525129938501780_340_000_360_000_with_camera_labels  # yellow (1.00)
+segment-4690718861228194910_1980_000_2000_000_with_camera_labels  # yellow (1.00)
+segment-9041488218266405018_6454_030_6474_030_with_camera_labels  # scenario curve
+segment-17612470202990834368_2800_000_2820_000_with_camera_labels  # scenario curve
+segment-16204463896543764114_5340_000_5360_000_with_camera_labels  # scenario extreme_weather
+segment-10448102132863604198_472_000_492_000_with_camera_labels  # scenario extreme_weather
+segment-17152649515605309595_3440_000_3460_000_with_camera_labels  # scenario intersection
+segment-7732779227944176527_2120_000_2140_000_with_camera_labels  # scenario intersection
+segment-15096340672898807711_3765_000_3785_000_with_camera_labels  # scenario merge_split_case
+segment-14811410906788672189_373_113_393_113_with_camera_labels  # scenario merge_split_case
+segment-14081240615915270380_4399_000_4419_000_with_camera_labels  # scenario night
+segment-18305329035161925340_4466_730_4486_730_with_camera_labels  # scenario night
+segment-18331704533904883545_1560_000_1580_000_with_camera_labels  # scenario updown
+segment-5372281728627437618_2005_000_2025_000_with_camera_labels  # scenario updown
+segment-14687328292438466674_892_000_912_000_with_camera_labels  # random
+segment-5289247502039512990_2640_000_2660_000_with_camera_labels  # random
+segment-13415985003725220451_6163_000_6183_000_with_camera_labels  # random
+segment-16751706457322889693_4475_240_4495_240_with_camera_labels  # random
+segment-12657584952502228282_3940_000_3960_000_with_camera_labels  # random
+segment-8302000153252334863_6020_000_6040_000_with_camera_labels  # random
+segment-15488266120477489949_3162_920_3182_920_with_camera_labels  # random
+segment-5990032395956045002_6600_000_6620_000_with_camera_labels  # random
