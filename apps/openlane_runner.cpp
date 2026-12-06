@@ -23,6 +23,7 @@ struct Options {
 	int         max_segments = -1;
 	bool        visualize    = false;
 	std::string intensity    = "rg";
+	std::string reference    = "center";
 	fs::path    save_vis_dir;
 };
 
@@ -46,6 +47,7 @@ void printUsage(const char* program) {
 	          << "  --segment <name>      Run a single segment\n"
 	          << "  --max-segments <n>    Limit the number of segments\n"
 	          << "  --intensity <bg|rg>   Intensity image channels: (B+G)/2 or (R+G)/2 (default: rg)\n"
+	          << "  --lane-reference <r>  Output curve position: inner (marking inner edge) or center (default: center)\n"
 	          << "  --visualize           Show debug window\n"
 	          << "  --save-vis <dir>      Save debug images\n";
 }
@@ -74,6 +76,8 @@ bool parseOptions(int argc, char** argv, Options& options) {
 			options.max_segments = std::stoi(next());
 		} else if(arg == "--intensity") {
 			options.intensity = next();
+		} else if(arg == "--lane-reference") {
+			options.reference = next();
 		} else if(arg == "--visualize") {
 			options.visualize = true;
 		} else if(arg == "--save-vis") {
@@ -92,6 +96,10 @@ bool parseOptions(int argc, char** argv, Options& options) {
 
 	if(options.intensity != "bg" && options.intensity != "rg") {
 		throw std::runtime_error("intensity must be bg or rg");
+	}
+
+	if(options.reference != "inner" && options.reference != "center") {
+		throw std::runtime_error("lane reference must be inner or center");
 	}
 
 	return true;
@@ -170,6 +178,7 @@ nlohmann::json toJson(const egolane::LaneResult& result) {
 	left["quality"]    = result.left_quality_;
 	left["type"]       = result.left_type_;
 	left["color"]      = result.left_color_;
+	left["dual"]       = result.left_dual_;
 
 	nlohmann::json right;
 	right["curve"]      = result.right_curve_;
@@ -177,6 +186,7 @@ nlohmann::json toJson(const egolane::LaneResult& result) {
 	right["quality"]    = result.right_quality_;
 	right["type"]       = result.right_type_;
 	right["color"]      = result.right_color_;
+	right["dual"]       = result.right_dual_;
 
 	return {{"left", left}, {"right", right}};
 }
@@ -224,6 +234,7 @@ void runSegment(const Options& options, const std::string& segment) {
 	const bool draw = options.visualize || !options.save_vis_dir.empty();
 
 	detector.setVisualization(draw);
+	detector.setLaneReference(options.reference == "inner" ? egolane::LaneReference::kInnerEdge : egolane::LaneReference::kMarkingCenter);
 	detector.setIntensityChannels(options.intensity == "rg" ? egolane::IntensityChannels::kRedGreen : egolane::IntensityChannels::kBlueGreen);
 
 	fs::create_directories(options.output_dir / options.split);

@@ -48,6 +48,9 @@ build/openlane_ego_lane --max-segments 1 --visualize
 
 # Use the original (B+G)/2 intensity image instead of the default (R+G)/2
 build/openlane_ego_lane --intensity bg
+
+# Output the tracked inner edge of the marking instead of the marking center
+build/openlane_ego_lane --lane-reference inner
 ```
 
 Predictions are written to `output/<split>/<segment>.jsonl`, one line per frame.
@@ -60,7 +63,7 @@ Predictions are written to `output/<split>/<segment>.jsonl`, one line per frame.
 - Frame: origin on the ground right below the camera, x forward, y left (meters)
 - Curve: `y = c3·x³ + c2·x² + c1·x + c0`, valid up to `view_range`
 - `quality`: 0 (none) to 2 (reliable)
-- `type`: 0 none, 1 solid, 2 dashed; `color`: 0 white, 1 yellow, 2 blue
+- `type`: 0 none, 1 solid, 2 dashed; `color`: 0 white, 1 yellow, 2 blue; `dual`: 1 for a double marking
 - `vehicle_speed` (km/h) and `yaw_rate` (deg/s) are derived from the label `pose`
 
 ## Evaluate
@@ -111,6 +114,7 @@ python3 tools/evaluate.py --data-root /data/openlane-dev --pred output/dev/valid
 - Images are used as-is with a pinhole model (OpenLane provides no distortion coefficients).
 - Processing runs at a quarter of 1920×1280.
 - Edge detection uses a (R+G)/2 intensity image by default. The original (B+G)/2 image leaves yellow markings with almost no contrast on asphalt; on the development subset, (R+G)/2 raises yellow lane recall from 0.00 to 0.14 and F1 from 0.275 to 0.347.
+- The detector tracks the inner edge of a marking, while OpenLane labels the marking center (the center of both lines for a double marking). By default the output curve is shifted outward by half of a nominal 10 cm marking (and by half of the double marking span when a double marking is detected). On the development subset this removes the 4-5 cm inward bias on white markings and lowers the 10-20 m median lateral error from 0.063 m to 0.036 m.
 - Lane width defaults and limits follow US roads (3.7 m default, 2.5–5.0 m range).
 - The detector assumes a flat road, so accuracy is expected to drop on slopes.
 

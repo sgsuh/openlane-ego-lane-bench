@@ -115,6 +115,19 @@ LaneDetector::LaneDetector(const Eigen::Matrix3f& intrinsic, const Eigen::Matrix
 LaneDetector::~LaneDetector() {
 }
 
+float LaneDetector::computeOutputOffset(int dual_lane_flag) const {
+	if(lane_reference_ == LaneReference::kInnerEdge) {
+		return 0.0f;
+	}
+
+	// A double marking spans from the inner edge of the inner line to the outer edge of the outer line
+	if(dual_lane_flag) {
+		return (dual_lane_draw_width_ + nominal_marker_width_) / 2.0f;
+	}
+
+	return nominal_marker_width_ / 2.0f;
+}
+
 float LaneDetector::computeClosestVisibleDistance() {
 	float x;
 	float y;
@@ -137,6 +150,8 @@ LaneResult LaneDetector::getResult() const {
 	result.right_type_       = right_lane_type_;
 	result.left_color_       = left_lane_color_;
 	result.right_color_      = right_lane_color_;
+	result.left_dual_        = left_dual_lane_flag_;
+	result.right_dual_       = right_dual_lane_flag_;
 
 	return result;
 }
@@ -1171,8 +1186,10 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 	// If one lane has high quality and the opposite one is of low quality, estimate the opposite lane
 	// lane_prediction_flag_ = undetected_lane_prediction_->predictOppositeLane(curve_param_.left_curve_, curve_param_.right_curve_, lane_width_, left_view_range_estimation_, right_view_range_estimation_, left_lane_type, right_lane_type, left_lane_marker_width_, right_lane_marker_width_, left_lane_quality_, right_lane_quality_, vehicle_speed, left_view_range_out_, right_view_range_out_, left_lane_out_, right_lane_out_);
 
+    // The tracked curve follows the inner edge of the marking; shift the output outward
     if(left_lane_quality_ > 1) {
         left_lane_out_  = curve_param_.left_curve_;
+        left_lane_out_[3] += computeOutputOffset(left_dual_lane_flag_);
         left_lane_out_prev_ = left_lane_out_;
         left_view_range_out_ = left_view_range_estimation_;
     } else {
@@ -1181,6 +1198,7 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 
     if(right_lane_quality_ > 1) {
         right_lane_out_ = curve_param_.right_curve_;
+        right_lane_out_[3] -= computeOutputOffset(right_dual_lane_flag_);
         right_lane_out_prev_ = right_lane_out_;
         right_view_range_out_ = right_view_range_estimation_;
     } else {

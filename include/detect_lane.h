@@ -36,12 +36,21 @@ struct LaneResult {
 
 	int left_color_;
 	int right_color_;
+
+	int left_dual_;
+	int right_dual_;
 };
 
 // Channels averaged into the intensity image used for edge detection
 enum class IntensityChannels {
 	kBlueGreen,  // (B + G) / 2
 	kRedGreen,   // (R + G) / 2, keeps yellow markings bright
+};
+
+// Position of the output curve across a lane marking
+enum class LaneReference {
+	kInnerEdge,       // Inner edge of the marking (the tracked edge)
+	kMarkingCenter,   // Center of the marking, or of both lines for a double marking
 };
 
 class LaneDetector {
@@ -58,6 +67,8 @@ class LaneDetector {
 
 	void setIntensityChannels(IntensityChannels channels) { intensity_channels_ = channels; }
 
+	void setLaneReference(LaneReference reference) { lane_reference_ = reference; }
+
 	const cv::Mat& getDebugImage() const { return debug_image_; }
 
    protected:
@@ -65,6 +76,8 @@ class LaneDetector {
 	void setFarROI();
 
 	void checkLDValidity();
+
+	float computeOutputOffset(int dual_lane_flag) const;
 
 	float computeClosestVisibleDistance();
 	void drawLaneSelection(cv::Mat& image, int image_width, int image_height);
@@ -87,6 +100,10 @@ class LaneDetector {
 	const float time_step_                 = g_vehicle_dynamics_sample_time_step;
 	const float scale_factor_              = 2.0f;
 	const float dual_lane_draw_width_      = 0.2f;
+
+	// Nominal marking width used to shift the output curve to the marking center [m]
+	// The measured width on the quarter resized image overestimates thin markings
+	const float nominal_marker_width_ = 0.10f;
 	const float lane_width_weight1_        = 0.05f;
 	const float lane_width_weight2_        = 0.95f;
 
@@ -255,6 +272,7 @@ class LaneDetector {
 	int cnt_right_failure_;
 
 	IntensityChannels intensity_channels_ = IntensityChannels::kRedGreen;
+	LaneReference     lane_reference_     = LaneReference::kMarkingCenter;
 
 	bool    visualization_ = false;
 	cv::Mat debug_image_;
