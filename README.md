@@ -1,1 +1,95 @@
 # openlane-ego-lane-bench
+
+Run and evaluate a classical ego lane detector (edge detection → RANSAC curve fitting → Kalman filter tracking) on the [OpenLane](https://github.com/OpenDriveLab/OpenLane) dataset.
+
+## Layout
+```
+apps/openlane_runner.cpp   Runs the detector over OpenLane segments frame by frame
+include/, src/             Ego lane detection algorithm (egolane library)
+tools/evaluate.py          Evaluates predictions against OpenLane ground truth
+docker/Dockerfile          Development image (Ubuntu 22.04, OpenCV, Eigen, nlohmann-json)
+compose.yaml               Development container setup
+.devcontainer/             VS Code Dev Container configuration
+```
+
+## Data
+OpenLane is not included in this repository. Download it from the official repository and arrange it as follows.
+```
+<OPENLANE_ROOT>/
+├── images/images/{training,validation}/<segment>/*.jpg
+├── lane3d_1000_training/training/<segment>/*.json
+└── lane3d_1000_validation_test/
+    ├── validation/<segment>/*.json
+    └── test/1000_*.txt            (scenario lists, optional)
+```
+
+## Build
+```bash
+# OPENLANE_ROOT defaults to /mnt/d/openlane and is mounted read-only at /data/openlane in the container.
+OPENLANE_ROOT=/mnt/d/openlane docker compose up -d --build
+docker compose exec dev bash
+
+# Inside the container
+cmake -S . -B build -G Ninja
+cmake --build build
+```
+In VS Code, "Reopen in Container" opens the same environment.
+
+## Run
+```bash
+# All validation segments
+build/openlane_ego_lane --split validation --output output
+
+# A single segment, saving debug images
+build/openlane_ego_lane --segment <segment-name> --save-vis vis
+
+# Show the debug window (requires WSLg or an X server)
+build/openlane_ego_lane --max-segments 1 --visualize
+```
+
+Predictions are written to `output/<split>/<segment>.jsonl`, one line per frame.
+```json
+{"timestamp": "...", "file_path": "validation/<segment>/<timestamp>.jpg",
+ "vehicle_speed": 65.2, "yaw_rate": 4.45,
+ "left":  {"curve": [c3, c2, c1, c0], "view_range": 35.0, "quality": 2, "type": 1, "color": 0},
+ "right": {"curve": [c3, c2, c1, c0], "view_range": 30.0, "quality": 2, "type": 2, "color": 0}}
+```
+- Frame: origin on the ground right below the camera, x forward, y left (meters)
+- Curve: `y = c3·x³ + c2·x² + c1·x + c0`, valid up to `view_range`
+- `quality`: 0 (none) to 2 (reliable)
+- `type`: 0 none, 1 solid, 2 dashed; `color`: 0 white, 1 yellow, 2 blue
+- `vehicle_speed` (km/h) and `yaw_rate` (deg/s) are derived from the label `pose`
+
+## Evaluate
+```bash
+python3 tools/evaluate.py --pred output/validation --split validation --report output/report_validation.json
+```
+
+Ground truth ego lanes are the OpenLane lanes with attribute 2 (left) and 3 (right), transformed into the detector frame with the camera extrinsic. Only visible ground truth points are used.
+
+For each frame and side:
+- **Detected**: prediction `quality >= --min-quality` (default 2)
+- **Ground truth present**: at least `--min-samples` (default 5) ground truth samples inside `--x-range` (default 10–40 m)
+- Lateral error is sampled every `--step` meters (default 1 m) where both the prediction (up to its view range) and the ground truth exist
+- **TP**: mean lateral error below `--match-threshold` (default 0.5 m) over at least `--min-samples` overlapping samples
+- A detection that does not match counts as both FP and FN; a detection without ground truth is FP; a missed ground truth is FN
+
+Reported metrics:
+| Metric | Description |
+|---|---|
+| precision / recall / F1 | Detection metrics from the TP / FP / FN counts above |
+| availability | Fraction of ground truth lanes with a detection, regardless of accuracy |
+| lateral error | Mean / median / p90 absolute lateral error per distance bin (`--bin-size`, default 10 m) |
+| type / color accuracy | Solid vs. dashed and white vs. yellow agreement on TP lanes with a single-line ground truth category |
+| scenarios | Per-scenario metrics from the OpenLane case lists (curve, night, intersection, ...) |
+
+## Adaptations for OpenLane
+- Camera intrinsic and extrinsic parameters are read per segment from the label JSON, and the ground plane projection is built from them.
+- Images are used as-is with a pinhole model (OpenLane provides no distortion coefficients).
+- Processing runs at a quarter of 1920×1280.
+- Lane width defaults and limits follow US roads (3.7 m default, 2.5–5.0 m range).
+- The detector assumes a flat road, so accuracy is expected to drop on slopes.
+
+## License
+- Code in this repository: Apache License 2.0 (`LICENSE`)
+- OpenLane data: CC BY-NC-SA 4.0. Images come from the Waymo Open Dataset and are subject to the Waymo Dataset License Agreement for Non-Commercial Use. Check both licenses and their citation requirements before using the data.
