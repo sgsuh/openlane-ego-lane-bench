@@ -72,6 +72,9 @@ class LaneDetector {
 
 	void setLaneReference(LaneReference reference) { lane_reference_ = reference; }
 
+	// Seed of the RANSAC sampler (default 0)
+	void setRandomSeed(unsigned int seed);
+
 	const cv::Mat& getDebugImage() const { return debug_image_; }
 
    protected:

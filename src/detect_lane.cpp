@@ -137,6 +137,10 @@ float LaneDetector::computeClosestVisibleDistance() {
 	return std::max(x, 0.0f);
 }
 
+void LaneDetector::setRandomSeed(unsigned int seed) {
+	lane_curve_fitting_->setRandomSeed(seed);
+}
+
 LaneResult LaneDetector::getResult() const {
 	LaneResult result;
 

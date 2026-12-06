@@ -61,17 +61,17 @@ void LaneCurveFitting::findQuadraticCurveInlier(std::vector<float>& feature_x, s
 
 	while(num_iteration < max_iteration) {
 		// Select 3 samples
-		sample_index[0] = std::rand() % num_feature_points;
-		sample_index[1] = std::rand() % num_feature_points;
+		sample_index[0] = sampleIndex(num_feature_points);
+		sample_index[1] = sampleIndex(num_feature_points);
 
 		while(sample_index[1] == sample_index[0]) {
-			sample_index[1] = std::rand() % num_feature_points;
+			sample_index[1] = sampleIndex(num_feature_points);
 		}
 
-		sample_index[2] = std::rand() % num_feature_points;
+		sample_index[2] = sampleIndex(num_feature_points);
 
 		while(sample_index[2] == sample_index[0] || sample_index[2] == sample_index[1]) {
-			sample_index[2] = std::rand() % num_feature_points;
+			sample_index[2] = sampleIndex(num_feature_points);
 		}
 
 		float x1 = feature_x[sample_index[0]];
@@ -164,27 +164,27 @@ void LaneCurveFitting::findCubicCurveInlier(std::vector<float>& feature_x, std::
 	while(num_iteration < max_iteration) {
 		// Select 4 samples
 		// 1st sample
-		sample_index[0] = std::rand() % num_feature_points;
+		sample_index[0] = sampleIndex(num_feature_points);
 
 		// 2nd sample
-		sample_index[1] = std::rand() % num_feature_points;
+		sample_index[1] = sampleIndex(num_feature_points);
 
 		while(sample_index[1] == sample_index[0]) {
-			sample_index[1] = std::rand() % num_feature_points;
+			sample_index[1] = sampleIndex(num_feature_points);
 		}
 
 		// 3rd sample
-		sample_index[2] = std::rand() % num_feature_points;
+		sample_index[2] = sampleIndex(num_feature_points);
 
 		while(sample_index[2] == sample_index[0] || sample_index[2] == sample_index[1]) {
-			sample_index[2] = std::rand() % num_feature_points;
+			sample_index[2] = sampleIndex(num_feature_points);
 		}
 
 		// 4th sample
-		sample_index[3] = std::rand() % num_feature_points;
+		sample_index[3] = sampleIndex(num_feature_points);
 
 		while(sample_index[3] == sample_index[0] || sample_index[3] == sample_index[1] || sample_index[3] == sample_index[2]) {
-			sample_index[3] = std::rand() % num_feature_points;
+			sample_index[3] = sampleIndex(num_feature_points);
 		}
 
 		float x1 = feature_x[sample_index[0]];
@@ -369,7 +369,7 @@ void LaneCurveFitting::fitPoints2CommonCurveEquations(std::array<std::array<floa
 	a2(0, 1) = sum_left_x3_ + sum_right_x3_;
 	a2(0, 2) = sum_left_x3_ - sum_right_x3_;
 	a2(0, 3) = sum_left_x2_;
-	a2(0, 3) = sum_right_x2_;
+	a2(0, 4) = sum_right_x2_;
 
 	a2(1, 0) = sum_left_x3_ + sum_right_x3_;
 	a2(1, 1) = sum_left_x2_ + sum_right_x2_;

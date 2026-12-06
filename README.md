@@ -49,6 +49,9 @@ build/openlane_ego_lane --max-segments 1 --visualize
 # Use the original (B+G)/2 intensity image instead of the default (R+G)/2
 build/openlane_ego_lane --intensity bg
 
+# Change the RANSAC seed (default 0) to measure run-to-run variation
+build/openlane_ego_lane --seed 1
+
 # Output the tracked inner edge of the marking instead of the marking center
 build/openlane_ego_lane --lane-reference inner
 ```
@@ -116,7 +119,7 @@ python3 tools/evaluate.py --data-root /data/openlane-dev --pred output/dev/valid
 - Edge detection uses a (R+G)/2 intensity image by default. The original (B+G)/2 image leaves yellow markings with almost no contrast on asphalt; on the development subset, (R+G)/2 raises yellow lane recall from 0.00 to 0.14 and F1 from 0.275 to 0.347.
 - The detector tracks the inner edge of a marking, while OpenLane labels the marking center (the center of both lines for a double marking). By default the output curve is shifted outward by half of a nominal 10 cm marking (and by half of the double marking span when a double marking is detected). On the development subset this removes the 4-5 cm inward bias on white markings and lowers the 10-20 m median lateral error from 0.063 m to 0.036 m.
 - Solid vs. dashed recognition measures the share of image rows between 5 and 30 m covered by features on the lane curve. The Waymo front camera sees the ground only from about 7 m, so the original code counted rows below the image and could never reach its 0.75 solid threshold. The range is now clipped to the image and the threshold lowered to 0.4; on the development subset, type accuracy rises from 0.556 to 0.802 without changing detection.
-- The double marking test requires both lines to start within 20 m (originally 10 m, which leaves only about 3 m of visible ground for this camera). On the development subset, this keeps the double marking decision stable and raises recall from 0.219 to 0.238 and F1 from 0.332 to 0.352. Widening the other near-range limits (feature histogram 10 m, lane candidate search 15 m) lowered F1 and they are unchanged.
+- The double marking test requires both lines to start within 20 m (originally 10 m, which leaves only about 3 m of visible ground for this camera). Over three RANSAC seeds on the development subset, F1 rises by 0.003 to 0.010 per seed (mean 0.327 -> 0.333), a gain about the size of the seed-to-seed spread. Widening the other near-range limits (feature histogram 10 m, lane candidate search 15 m) lowered F1 and they are unchanged.
 - Lane width defaults and limits follow US roads (3.7 m default, 2.5–5.0 m range).
 - The detector assumes a flat road, so accuracy is expected to drop on slopes.
 

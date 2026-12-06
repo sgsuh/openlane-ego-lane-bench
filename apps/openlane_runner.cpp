@@ -24,6 +24,7 @@ struct Options {
 	bool        visualize    = false;
 	std::string intensity    = "rg";
 	std::string reference    = "center";
+	unsigned int seed        = 0;
 	fs::path    save_vis_dir;
 };
 
@@ -78,6 +79,8 @@ bool parseOptions(int argc, char** argv, Options& options) {
 			options.intensity = next();
 		} else if(arg == "--lane-reference") {
 			options.reference = next();
+		} else if(arg == "--seed") {
+			options.seed = static_cast<unsigned int>(std::stoul(next()));
 		} else if(arg == "--visualize") {
 			options.visualize = true;
 		} else if(arg == "--save-vis") {
@@ -236,6 +239,7 @@ void runSegment(const Options& options, const std::string& segment) {
 	const bool draw = options.visualize || !options.save_vis_dir.empty();
 
 	detector.setVisualization(draw);
+	detector.setRandomSeed(options.seed);
 	detector.setLaneReference(options.reference == "inner" ? egolane::LaneReference::kInnerEdge : egolane::LaneReference::kMarkingCenter);
 	detector.setIntensityChannels(options.intensity == "rg" ? egolane::IntensityChannels::kRedGreen : egolane::IntensityChannels::kBlueGreen);
 
