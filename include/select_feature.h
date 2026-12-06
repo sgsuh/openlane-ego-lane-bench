@@ -93,8 +93,10 @@ class FeatureSelection {
 	const float multi_lane_decision_boundary_correction_          = 0.05f;
 	const float multi_lane_decision_boundary_correction_dec_rate_ = 0.5f;
 	const float multi_lane_longer_feature_factor_                 = 0.2f;
-	const float multiple_lane_test_distance_                      = 10.0f;
-	// const float multiple_lane_test_distance_ = 20.0f;
+	// Both lines of a double marking must start closer than this distance. 10 m leaves only about
+	// 3 m of visible ground for the Waymo front camera (ground visible from about 7 m), which made
+	// the double marking decision toggle.
+	const float multiple_lane_test_distance_                      = 20.0f;
     
 	const float multiple_lane_test_min_lat_diff_ = 0.1f;
 	const float multiple_lane_test_max_lat_diff_ = 0.5f;
