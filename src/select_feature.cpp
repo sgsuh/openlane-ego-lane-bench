@@ -492,7 +492,7 @@ int FeatureSelection::findLeftInnerLaneFeatures(std::shared_ptr<CameraCalibratio
 				float long_distance = (left_end_x[i] - left_start_x[i]);
 				float lat_distance  = (left_end_y[i] - left_start_y[i]);
 				long_distance       = std::min(dual_lane_feature_length_bound_, long_distance);
-				inner_feature_length += std::sqrt(long_distance * long_distance + lat_distance * lat_distance);
+				outer_feature_length += std::sqrt(long_distance * long_distance + lat_distance * lat_distance);
 			}
 		}
 
