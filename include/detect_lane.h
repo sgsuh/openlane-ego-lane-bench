@@ -39,6 +39,9 @@ struct LaneResult {
 
 	int left_dual_;
 	int right_dual_;
+
+	float left_marker_width_;
+	float right_marker_width_;
 };
 
 // Channels averaged into the intensity image used for edge detection

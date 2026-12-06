@@ -152,6 +152,8 @@ LaneResult LaneDetector::getResult() const {
 	result.right_color_      = right_lane_color_;
 	result.left_dual_        = left_dual_lane_flag_;
 	result.right_dual_       = right_dual_lane_flag_;
+	result.left_marker_width_  = left_lane_marker_width_;
+	result.right_marker_width_ = right_lane_marker_width_;
 
 	return result;
 }

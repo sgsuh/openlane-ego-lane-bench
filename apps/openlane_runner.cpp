@@ -178,7 +178,8 @@ nlohmann::json toJson(const egolane::LaneResult& result) {
 	left["quality"]    = result.left_quality_;
 	left["type"]       = result.left_type_;
 	left["color"]      = result.left_color_;
-	left["dual"]       = result.left_dual_;
+	left["dual"]         = result.left_dual_;
+	left["marker_width"] = result.left_marker_width_;
 
 	nlohmann::json right;
 	right["curve"]      = result.right_curve_;
@@ -186,7 +187,8 @@ nlohmann::json toJson(const egolane::LaneResult& result) {
 	right["quality"]    = result.right_quality_;
 	right["type"]       = result.right_type_;
 	right["color"]      = result.right_color_;
-	right["dual"]       = result.right_dual_;
+	right["dual"]         = result.right_dual_;
+	right["marker_width"] = result.right_marker_width_;
 
 	return {{"left", left}, {"right", right}};
 }

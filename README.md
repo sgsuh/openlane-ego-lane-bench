@@ -63,7 +63,7 @@ Predictions are written to `output/<split>/<segment>.jsonl`, one line per frame.
 - Frame: origin on the ground right below the camera, x forward, y left (meters)
 - Curve: `y = c3·x³ + c2·x² + c1·x + c0`, valid up to `view_range`
 - `quality`: 0 (none) to 2 (reliable)
-- `type`: 0 none, 1 solid, 2 dashed; `color`: 0 white, 1 yellow, 2 blue; `dual`: 1 for a double marking
+- `type`: 0 none, 1 solid, 2 dashed; `color`: 0 white, 1 yellow, 2 blue; `dual`: 1 for a double marking; `marker_width`: measured marking width [m]
 - `vehicle_speed` (km/h) and `yaw_rate` (deg/s) are derived from the label `pose`
 
 ## Evaluate
