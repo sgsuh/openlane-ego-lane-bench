@@ -1,0 +1,1302 @@
+#include "detect_lane.h"
+
+namespace egolane {
+LaneDetector::LaneDetector(const Eigen::Matrix3f& intrinsic, const Eigen::Matrix4f& extrinsic) {
+	camera_calibration_         = std::make_shared<CameraCalibration>(intrinsic, extrinsic);
+	feature_selection_          = std::make_shared<FeatureSelection>();
+	lane_curve_track_           = std::make_shared<LaneCurveTrack>();
+	image_preprocessor_         = std::make_shared<ImagePreprocessor>();
+	feature_extractor_          = std::make_shared<FeatureExtractor>();
+	lane_color_recognizer_      = std::make_shared<LaneColorRecognizer>();
+	vehicle_model_              = std::make_shared<VehicleModel>();
+	lane_curve_fitting_         = std::make_shared<LaneCurveFitting>();
+	lane_type_recognizer_       = std::make_shared<LaneTypeRecognizer>();
+	lane_reliability_decision_  = std::make_shared<LaneReliabilityDecision>();
+	undetected_lane_prediction_ = std::make_shared<UndetectedLanePrediction>();
+	tar_seam_detector_          = std::make_shared<TarSeamDetector>();
+
+	first_frame_flag_ = 1;
+
+	feature_selection_->makeInitialLaneROI(curve_param_.left_curve_, curve_param_.right_curve_);
+	feature_selection_->initLaneFeatureHistogram();
+
+	lane_detection_state_ = 0;
+	start_lane_detection_ = 0;
+
+	lane_curve_track_->initializeLaneTrack(curve_param_.left_curve_, curve_param_.right_curve_, 0.0f, 60.0f);
+
+	init_lane_roi_    = 0;
+	lane_change_flag_ = 0;
+
+	// Flags that indicates lane curves are initialized
+	left_track_init_flag_  = 0;
+	right_track_init_flag_ = 0;
+
+	no_lane_feature_count_ = 0;
+
+	// Initialize lane width
+	lane_width_            = g_default_lane_width;
+	lane_width_filter_out_ = g_default_lane_width;
+
+	// Initialize the estimate of the vanishing point
+	float van_u;
+	float van_v;
+
+	camera_calibration_->computeCameraVanishingPoint(van_u, van_v);
+
+	vanishing_x_ = static_cast<int>(van_u + 0.5f);
+	vanishing_y_ = static_cast<int>(van_v + 0.5f);
+
+	// Initialize the widths of lane markers
+	left_lane_marker_width_  = 0.0f;
+	right_lane_marker_width_ = 0.0f;
+
+	left_dual_lane_flag_  = 0;
+	right_dual_lane_flag_ = 0;
+
+	left_dual_lane_flag_prev_  = 0;
+	right_dual_lane_flag_prev_ = 0;
+
+	num_left_inlier_points_  = 0;
+	num_right_inlier_points_ = 0;
+
+	lane_feature_x_.resize(g_size_feature_buffer);
+	lane_feature_y_.resize(g_size_feature_buffer);
+
+	yuv_image_quarter_.resize(g_image_quarter_height * g_image_quarter_width * 2);
+	yuv_image_half_.resize(g_image_half_height * g_image_half_width * 2);
+
+	em_image_.resize(g_image_quarter_height * g_image_quarter_width);
+
+	left_lane_color_  = 0;
+	right_lane_color_ = 0;
+
+	curve_param_.num_left_tracked_feature_  = 0;
+	curve_param_.num_right_tracked_feature_ = 0;
+
+	left_curve_valid_flag_  = 0;
+	right_curve_valid_flag_ = 0;
+
+	left_lane_type_  = 0;
+	right_lane_type_ = 0;
+
+	left_view_range_estimation_  = 0.0f;
+	right_view_range_estimation_ = 0.0f;
+
+	initial_lane_detection_ = 0;
+
+	lane_van_point_valid_ = 0;
+
+    left_lane_quality_ = 0;
+    right_lane_quality_ = 0;
+
+    left_lane_out_prev_[0] = 0.0f;
+    left_lane_out_prev_[1] = 0.0f;
+    left_lane_out_prev_[2] = 0.0f;
+    left_lane_out_prev_[3] = g_default_lane_width / 2.0f;
+
+    right_lane_out_prev_[0] = 0.0f;
+    right_lane_out_prev_[1] = 0.0f;
+    right_lane_out_prev_[2] = 0.0f;
+    right_lane_out_prev_[3] = -g_default_lane_width / 2.0f;
+
+    lane_prediction_flag_ = 0;
+
+	cnt_left_failure_  = 0;
+	cnt_right_failure_ = 0;
+
+    left_view_range_out_ = 0.0f;
+    right_view_range_out_ = 0.0f;
+}
+
+LaneDetector::~LaneDetector() {
+}
+
+float LaneDetector::computeClosestVisibleDistance() {
+	float x;
+	float y;
+
+	camera_calibration_->convertImage2World(static_cast<float>(g_image_quarter_width / 2), static_cast<float>(g_image_quarter_height - 1), x, y);
+
+	return std::max(x, 0.0f);
+}
+
+LaneResult LaneDetector::getResult() const {
+	LaneResult result;
+
+	result.left_curve_       = left_lane_out_;
+	result.right_curve_      = right_lane_out_;
+	result.left_view_range_  = left_view_range_out_;
+	result.right_view_range_ = right_view_range_out_;
+	result.left_quality_     = left_lane_quality_;
+	result.right_quality_    = right_lane_quality_;
+	result.left_type_        = left_lane_type_;
+	result.right_type_       = right_lane_type_;
+	result.left_color_       = left_lane_color_;
+	result.right_color_      = right_lane_color_;
+
+	return result;
+}
+
+void LaneDetector::setLaneDetectionROI() {
+	float x = roi_fartest_distance_world;
+	float y = 0.0f;
+	float u;
+	float v;
+
+	camera_calibration_->convertWorld2Image(x, y, u, v);
+
+	// The image coordinate corresponding to the furthest distance of the roi
+	start_line_ = static_cast<int>(v);
+
+	x = roi_closest_distance_world;
+
+	camera_calibration_->convertWorld2Image(x, y, u, v);
+
+	// Boundary Check
+	end_line_ = std::min(static_cast<int>(v), g_image_quarter_height - 1);
+
+	float van_u;
+	float van_v;
+
+	camera_calibration_->computeCameraVanishingPoint(van_u, van_v);
+
+	// Vanishing point
+	vanishing_x_ = static_cast<int>(van_u + 0.5f);
+	vanishing_y_ = static_cast<int>(van_v + 0.5f);
+}
+
+void LaneDetector::setFarROI() {
+	std::array<float, 4> center_curve;
+
+	for(int i = 0; i < center_curve.size(); ++i) {
+		center_curve[i] = (curve_param_.left_curve_[i] + curve_param_.right_curve_[i]) / 2.0f;
+	}
+
+	float x = 40.0f;
+	float y = center_curve[0] * x * x * x + center_curve[1] * x * x + center_curve[2] * x + center_curve[3];
+
+	float u;
+	float v;
+
+	camera_calibration_->convertWorld2Image(x, y, u, v);
+
+	far_roi_center_ = static_cast<int>(u);
+	far_roi_top_    = static_cast<int>(vanishing_y_ + 1);
+
+	// Boundary check
+	far_roi_center_ = std::max(far_roi_center_, far_roi_width_ + far_roi_preprocess_radius_ + 1);
+	far_roi_center_ = std::min(far_roi_center_, gray_image_.cols - far_roi_width_ - far_roi_preprocess_radius_ - 1);
+	far_roi_top_    = std::min(std::max(far_roi_top_, 1), gray_image_.rows - far_roi_height_ * 2 - 1);
+}
+
+void LaneDetector::checkLDValidity() {
+	if(lane_change_flag_) {
+		cnt_left_failure_  = 0;
+		cnt_right_failure_ = 0;
+	}
+
+	if(std::abs(curve_param_.left_curve_[2] + curve_param_.right_curve_[2]) > 0.2f)
+
+	{
+		if((left_lane_quality_ < 2) && (right_lane_quality_ >= 2)) {
+			cnt_left_failure_++;
+		} else if((left_lane_quality_ >= 2) && (right_lane_quality_ < 2)) {
+			cnt_right_failure_++;
+		}
+	} else {
+		cnt_left_failure_  = 0;
+		cnt_right_failure_ = 0;
+	}
+
+	if(cnt_left_failure_ > 5) {
+		curve_param_.left_curve_[0] = 0.0f;
+		curve_param_.left_curve_[1] = 0.0f;
+		curve_param_.left_curve_[2] = curve_param_.right_curve_[2];
+		curve_param_.left_curve_[3] = curve_param_.right_curve_[3] + g_default_lane_width;
+	} else if(cnt_left_failure_ > 10) {
+		curve_param_.left_curve_[0] = 0.0f;
+		curve_param_.left_curve_[1] = 0.0f;
+		curve_param_.left_curve_[2] = 0.0f;
+		curve_param_.left_curve_[3] = g_default_lane_width / 2.0f;
+	}
+
+	if(cnt_right_failure_ > 5) {
+		curve_param_.right_curve_[0] = 0.0f;
+		curve_param_.right_curve_[1] = 0.0f;
+		curve_param_.right_curve_[2] = curve_param_.left_curve_[2];
+		curve_param_.right_curve_[3] = curve_param_.left_curve_[3] - g_default_lane_width;
+	} else if(cnt_right_failure_ > 10) {
+		curve_param_.right_curve_[0] = 0.0f;
+		curve_param_.right_curve_[1] = 0.0f;
+		curve_param_.right_curve_[2] = 0.0f;
+		curve_param_.right_curve_[3] = -(g_default_lane_width / 2.0f);
+	}
+}
+
+void LaneDetector::drawLaneSelection(cv::Mat& draw_image, int image_width, int image_height) {
+	float cl3 = curve_param_.left_curve_[0];
+	float cl2 = curve_param_.left_curve_[1];
+	float cl1 = curve_param_.left_curve_[2];
+	float cl0 = curve_param_.left_curve_[3];
+
+	float cr3 = curve_param_.right_curve_[0];
+	float cr2 = curve_param_.right_curve_[1];
+	float cr1 = curve_param_.right_curve_[2];
+	float cr0 = curve_param_.right_curve_[3];
+
+	cv::Scalar color;
+
+	color.val[0] = 0;
+	color.val[1] = 0;
+	color.val[2] = 255;
+	color.val[3] = 255;
+
+	// Draw lane selection roi
+	// Draw left roi
+	float roi_width = left_lane_track_roi_width_;
+
+	int u_left0;
+	int v_left0;
+	int u_right0;
+	int v_right0;
+	int u_boundary0;
+	int v_boundary0;
+
+	// Skip the ground in front of the camera that is not visible in the image
+	const int first_dist = static_cast<int>(std::ceil(computeClosestVisibleDistance()));
+
+	for(int i = first_dist; i < 100; ++i) {
+		float x = static_cast<float>(i);
+		float y = cl3 * x * x * x + cl2 * x * x + cl1 * x + cl0;
+
+		float u;
+		float v;
+
+		camera_calibration_->convertWorld2Image(x, y + roi_width, u, v);
+
+		int u_left = static_cast<int>(u);
+		int v_left = static_cast<int>(v);
+
+		camera_calibration_->convertWorld2Image(x, y - roi_width, u, v);
+
+		int u_right = static_cast<int>(u);
+		int v_right = static_cast<int>(v);
+
+		camera_calibration_->convertWorld2Image(x, y + feature_selection_->left_delta_offset_, u, v);
+
+		int u_boundary = static_cast<int>(u);
+		int v_boundary = static_cast<int>(v);
+
+		if(i > first_dist) {
+			cv::line(draw_image, cv::Point(u_left, v_left), cv::Point(u_left0, v_left0), CV_RGB(0, 255, 0));
+			cv::line(draw_image, cv::Point(u_right, v_right), cv::Point(u_right0, v_right0), CV_RGB(0, 255, 0));
+			cv::line(draw_image, cv::Point(u_boundary, v_boundary), cv::Point(u_boundary0, v_boundary0), CV_RGB(0, 0, 255));
+		}
+
+		u_left0     = u_left;
+		v_left0     = v_left;
+		u_right0    = u_right;
+		v_right0    = v_right;
+		u_boundary0 = u_boundary;
+		v_boundary0 = v_boundary;
+	}
+
+	// Draw left maximum detection range
+	float x = feature_selection_->max_detection_range_left_;
+	float y = cl3 * x * x * x + cl2 * x * x + cl1 * x + cl0;
+
+	float u;
+	float v;
+
+	camera_calibration_->convertWorld2Image(x, y + roi_width, u, v);
+
+	int u_left = static_cast<int>(u);
+	int v_left = static_cast<int>(v);
+
+	camera_calibration_->convertWorld2Image(x, y - roi_width, u, v);
+
+	int u_right = static_cast<int>(u);
+	int v_right = static_cast<int>(v);
+
+	cv::line(draw_image, cv::Point(u_left, v_left), cv::Point(u_right, v_right), CV_RGB(0, 255, 0));
+
+	// Draw right roi
+	roi_width = right_lane_track_roi_width_;
+
+	for(int i = first_dist; i < 100; ++i) {
+		x = static_cast<float>(i);
+		y = cr3 * x * x * x + cr2 * x * x + cr1 * x + cr0;
+
+		camera_calibration_->convertWorld2Image(x, y + roi_width, u, v);
+
+		u_left = static_cast<int>(u);
+		v_left = static_cast<int>(v);
+
+		camera_calibration_->convertWorld2Image(x, y - roi_width, u, v);
+
+		u_right = static_cast<int>(u);
+		v_right = static_cast<int>(v);
+
+		camera_calibration_->convertWorld2Image(x, y + feature_selection_->right_delta_offset_, u, v);
+
+		int u_boundary = static_cast<int>(u);
+		int v_boundary = static_cast<int>(v);
+
+		if(i > first_dist) {
+			cv::line(draw_image, cv::Point(u_left, v_left), cv::Point(u_left0, v_left0), CV_RGB(0, 255, 0));
+			cv::line(draw_image, cv::Point(u_right, v_right), cv::Point(u_right0, v_right0), CV_RGB(0, 255, 0));
+			cv::line(draw_image, cv::Point(u_boundary, v_boundary), cv::Point(u_boundary0, v_boundary0), CV_RGB(0, 0, 255));
+		}
+
+		u_left0     = u_left;
+		v_left0     = v_left;
+		u_right0    = u_right;
+		v_right0    = v_right;
+		u_boundary0 = u_boundary;
+		v_boundary0 = v_boundary;
+	}
+
+	// Draw right maximum detection range
+	x = feature_selection_->max_detection_range_right_;
+	y = cr3 * x * x * x + cr2 * x * x + cr1 * x + cr0;
+
+	camera_calibration_->convertWorld2Image(x, y + roi_width, u, v);
+
+	u_left = static_cast<int>(u);
+	v_left = static_cast<int>(v);
+
+	camera_calibration_->convertWorld2Image(x, y - roi_width, u, v);
+
+	u_right = static_cast<int>(u);
+	v_right = static_cast<int>(v);
+
+	cv::line(draw_image, cv::Point(u_left, v_left), cv::Point(u_right, v_right), CV_RGB(0, 255, 0));
+
+	// Draw left lane selection
+	for(int i = 0; i < num_left_detected_feature_; ++i) {
+		for(int j = 0; j < left_detected_lane_feature_[i].length_line_; ++j) {
+			cv::Point pt1;
+
+			pt1.x = left_detected_lane_feature_[i].point_x_[j];
+			pt1.y = left_detected_lane_feature_[i].point_y_[j];
+
+			cv::line(draw_image, pt1, pt1, color, 1, 8, 0);
+		}
+	}
+
+	// Draw right lane selection
+	for(int i = 0; i < num_right_detected_feature_; ++i) {
+		for(int j = 0; j < right_detected_lane_feature_[i].length_line_; ++j) {
+			cv::Point pt1;
+
+			pt1.x = right_detected_lane_feature_[i].point_x_[j];
+			pt1.y = right_detected_lane_feature_[i].point_y_[j];
+
+			cv::line(draw_image, pt1, pt1, color, 1, 8, 0);
+		}
+	}
+}
+
+void LaneDetector::drawCurveFitting(cv::Mat& img_world) {
+	std::vector<float> left_x  = lane_curve_fitting_->left_x_;
+	std::vector<float> left_y  = lane_curve_fitting_->left_y_;
+	std::vector<float> right_x = lane_curve_fitting_->right_x_;
+	std::vector<float> right_y = lane_curve_fitting_->right_y_;
+
+	int num_left_point  = left_x.size();
+	int num_right_point = right_x.size();
+
+	std::vector<float> left_x_inlier  = lane_curve_fitting_->left_x_inlier_;
+	std::vector<float> left_y_inlier  = lane_curve_fitting_->left_y_inlier_;
+	std::vector<float> right_x_inlier = lane_curve_fitting_->right_x_inlier_;
+	std::vector<float> right_y_inlier = lane_curve_fitting_->right_y_inlier_;
+
+	int num_left_inlier  = left_x_inlier.size();
+	int num_right_inlier = right_x_inlier.size();
+
+	std::array<float, 4> left_curve  = curve_param_.left_curve_;
+	std::array<float, 4> right_curve = curve_param_.right_curve_;
+
+	float left_view_range  = left_view_range_;
+	float right_view_range = right_view_range_;
+
+	// Lateral range
+	float max_y = 8.0f;
+	float min_y = -max_y;
+
+	// Longitudinal range
+	float min_x = 0.0f;
+	float max_x = 80.0f;
+
+	// int top_view_width = 350;
+	// int top_view_height = 700;
+
+	int top_view_width  = top_view_width_;
+	int top_view_height = top_view_height_;
+
+	float meter_per_pixel_y = (max_y - min_y) / static_cast<float>(top_view_width);
+	float pixel_per_meter_y = 1.0f / meter_per_pixel_y;
+
+	float meter_per_pixel_x = (max_x - min_x) / static_cast<float>(top_view_height);
+	float pixel_per_meter_x = 1.0f / meter_per_pixel_x;
+
+	// Grid
+	cv::Scalar color = CV_RGB(100, 100, 100);
+
+	for(float world_x = 0.0f; world_x < max_x; world_x += 20.0f) {
+		int v = top_view_height - world_x * pixel_per_meter_x;
+
+		cv::line(img_world, cv::Point(0, v), cv::Point(top_view_width, v), color);
+	}
+
+	color = CV_RGB(50, 50, 50);
+
+	for(float world_y = -max_y; world_y < max_y; world_y += 0.5f) {
+		int u = top_view_width / 2 - world_y * pixel_per_meter_y;
+
+		cv::line(img_world, cv::Point(u, 0), cv::Point(u, top_view_height), color);
+	}
+
+	// Curve
+	color = CV_RGB(0, 255, 0);
+
+	int dot_count = 0;
+	int dot_step  = 4;
+	int u0;
+	int v0;
+
+	for(int v = 0; v < top_view_height; ++v) {
+		float world_x = (top_view_height - v) * meter_per_pixel_x;
+		float world_y = left_curve[0] * std::pow(world_x, 3) + left_curve[1] * std::pow(world_x, 2) + left_curve[2] * world_x + left_curve[3];
+		int   u       = top_view_width / 2 - world_y * pixel_per_meter_y;
+
+		if(world_x < left_view_range) {
+			if(v > 0) {
+				cv::line(img_world, cv::Point(u, v), cv::Point(u0, v0), color);
+			}
+
+			u0 = u;
+			v0 = v;
+		} else {
+			if(dot_count == dot_step * 2) {
+				dot_count = 0;
+			} else if(dot_count > dot_step) {
+				cv::line(img_world, cv::Point(u, v), cv::Point(u0, v0), color);
+			}
+
+			u0 = u;
+			v0 = v;
+			dot_count++;
+		}
+	}
+
+	dot_count = 0;
+
+	for(int v = 0; v < top_view_height; ++v) {
+		float world_x = (top_view_height - v) * meter_per_pixel_x;
+		float world_y = right_curve[0] * std::pow(world_x, 3) + right_curve[1] * std::pow(world_x, 2) + right_curve[2] * world_x + right_curve[3];
+		int   u       = top_view_width / 2 - world_y * pixel_per_meter_y;
+
+		if(world_x < right_view_range) {
+			if(v > 0) {
+				cv::line(img_world, cv::Point(u, v), cv::Point(u0, v0), color);
+			}
+
+			u0 = u;
+			v0 = v;
+		} else {
+			if(dot_count == dot_step * 2) {
+				dot_count = 0;
+			} else if(dot_count > dot_step) {
+				cv::line(img_world, cv::Point(u, v), cv::Point(u0, v0), color);
+			}
+
+			u0 = u;
+			v0 = v;
+			dot_count++;
+		}
+	}
+
+	int radius = 2;
+	color      = CV_RGB(255, 0, 100);
+
+	for(int index_point = 0; index_point < num_left_point; ++index_point) {
+		float world_x = left_x[index_point];
+		float world_y = left_y[index_point];
+
+		if(world_x > max_x || world_x < min_x || world_y > max_y || world_y < min_y) {
+			continue;
+		}
+
+		int u = top_view_width / 2 - world_y * pixel_per_meter_y;
+		int v = top_view_height - world_x * pixel_per_meter_x;
+
+		if(u >= 0 && u < top_view_width && v >= 0 && v < top_view_height) {
+			if(world_x <= left_view_range) {
+				cv::circle(img_world, cv::Point(u, v), radius, color, -1);
+			} else {
+				cv::circle(img_world, cv::Point(u, v), radius, color, 0);
+			}
+		}
+
+		u0 = u;
+		v0 = v;
+	}
+
+	for(int index_point = 0; index_point < num_right_point; ++index_point) {
+		float world_x = right_x[index_point];
+		float world_y = right_y[index_point];
+
+		if(world_x > max_x || world_x < min_x || world_y > max_y || world_y < min_y) {
+			continue;
+		}
+
+		int u = top_view_width / 2 - world_y * pixel_per_meter_y;
+		int v = top_view_height - world_x * pixel_per_meter_x;
+
+		if(u >= 0 && u < top_view_width && v >= 0 && v < top_view_height) {
+			if(world_x <= right_view_range) {
+				cv::circle(img_world, cv::Point(u, v), radius, color, -1);
+			} else {
+				cv::circle(img_world, cv::Point(u, v), radius, color, 0);
+			}
+		}
+
+		u0 = u;
+		v0 = v;
+	}
+
+	color = CV_RGB(255, 255, 255);
+
+	for(int index_point = 0; index_point < num_left_inlier; ++index_point) {
+		float world_x = left_x_inlier[index_point];
+		float world_y = left_y_inlier[index_point];
+
+		if(world_x > max_x || world_x < min_x || world_y > max_y || world_y < min_y) {
+			continue;
+		}
+
+		int u = top_view_width / 2 - world_y * pixel_per_meter_y;
+		int v = top_view_height - world_x * pixel_per_meter_x;
+
+		if(u >= 0 && u < top_view_width && v >= 0 && v < top_view_height) {
+			if(world_x <= left_view_range) {
+				cv::circle(img_world, cv::Point(u, v), radius, color, -1);
+			} else {
+				cv::circle(img_world, cv::Point(u, v), radius, color, 0);
+			}
+		}
+
+		u0 = u;
+		v0 = v;
+	}
+
+	for(int index_point = 0; index_point < num_right_inlier; ++index_point) {
+		float world_x = right_x_inlier[index_point];
+		float world_y = right_y_inlier[index_point];
+
+		if(world_x > max_x || world_x < min_x || world_y > max_y || world_y < min_y) {
+			continue;
+		}
+
+		int u = top_view_width / 2 - world_y * pixel_per_meter_y;
+		int v = top_view_height - world_x * pixel_per_meter_x;
+
+		if(u >= 0 && u < top_view_width && v >= 0 && v < top_view_height) {
+			if(world_x <= right_view_range) {
+				cv::circle(img_world, cv::Point(u, v), radius, color, -1);
+			} else {
+				cv::circle(img_world, cv::Point(u, v), radius, color, 0);
+			}
+		}
+
+		u0 = u;
+		v0 = v;
+	}
+}
+
+void LaneDetector::drawLaneDetection(cv::Mat& image, int image_width, int image_height) {
+	float start_dist = std::ceil(computeClosestVisibleDistance());
+	int end_dist   = 60;
+
+	float cl3 = left_lane_out_[0];
+	float cl2 = left_lane_out_[1];
+	float cl1 = left_lane_out_[2];
+	float cl0 = left_lane_out_[3];
+
+	float cr3 = right_lane_out_[0];
+	float cr2 = right_lane_out_[1];
+	float cr1 = right_lane_out_[2];
+	float cr0 = right_lane_out_[3];
+
+	// Left lane
+	float y = cl3 * std::pow(left_view_range_out_, 3) + cl2 * std::pow(left_view_range_out_, 2) + cl1 * left_view_range_out_ + cl0;
+
+	float image_u;
+	float image_v;
+
+	camera_calibration_->convertWorld2Image(left_view_range_out_, y, image_u, image_v);
+
+	int left_view_range_u = static_cast<int>(image_u * scale_factor_);
+	int left_view_range_v = static_cast<int>(image_v * scale_factor_);
+
+	if(left_view_range_v < 0) {
+		left_view_range_v = image_height;
+	}
+
+	cv::Scalar color;
+
+	if(lane_prediction_flag_ & 0x02) {
+		color = CV_RGB(0, 0, 255);
+	} else if(left_lane_quality_ > 1) {
+		color = CV_RGB(0, 255, 0);
+	} else {
+		color = CV_RGB(0x80, 0, 0x80);
+	}
+
+	int left_u0;
+	int left_v0;
+	int left_u;
+	int left_v;
+
+	for(float x = start_dist; x <= left_view_range_out_; x += 0.1f) {
+		// Draw left lane
+		y = cl3 * std::pow(x, 3) + cl2 * std::pow(x, 2) + cl1 * x + cl0;
+
+		camera_calibration_->convertWorld2Image(x, y, image_u, image_v);
+
+		image_u = image_u * scale_factor_;
+		image_v = image_v * scale_factor_;
+
+		if(x > start_dist) {
+			left_u0 = left_u;
+			left_v0 = left_v;
+			left_u  = static_cast<int>(image_u);
+			left_v  = static_cast<int>(image_v);
+		} else {
+			left_u  = static_cast<int>(image_u);
+			left_v  = static_cast<int>(image_v);
+			left_u0 = left_u;
+			left_v0 = left_v;
+		}
+
+		if(left_view_range_v < left_v) {
+			cv::line(image, cv::Point(left_u0 + 1, left_v0), cv::Point(left_u + 1, left_v), color, 2);
+		}
+	}
+
+	// If the left lane is dual
+	if(left_dual_lane_flag_) {
+		for(float x = start_dist; x <= left_view_range_out_; x += 0.1f) {
+			y = cl3 * std::pow(x, 3) + cl2 * std::pow(x, 2) + cl1 * x + cl0 + dual_lane_draw_width_;
+
+			camera_calibration_->convertWorld2Image(x, y, image_u, image_v);
+
+			image_u = image_u * scale_factor_;
+			image_v = image_v * scale_factor_;
+
+			if(x > start_dist) {
+				left_u0 = left_u;
+				left_v0 = left_v;
+				left_u  = static_cast<int>(image_u);
+				left_v  = static_cast<int>(image_v);
+			} else {
+				left_u  = static_cast<int>(image_u);
+				left_v  = static_cast<int>(image_v);
+				left_u0 = left_u;
+				left_v0 = left_v;
+			}
+
+			if(left_view_range_v < left_v) {
+				cv::line(image, cv::Point(left_u0 + 1, left_v0), cv::Point(left_u + 1, left_v), color, 2);
+			}
+		}
+	}
+
+	// Right lane
+	y = cr3 * std::pow(right_view_range_out_, 3) + cr2 * std::pow(right_view_range_out_, 2) + cr1 * right_view_range_out_ + cr0;
+
+	camera_calibration_->convertWorld2Image(right_view_range_out_, y, image_u, image_v);
+
+	int right_view_range_u = static_cast<int>(image_u * scale_factor_);
+	int right_view_range_v = static_cast<int>(image_v * scale_factor_);
+
+	if(right_view_range_v < 0) {
+		right_view_range_v = image_height;
+	}
+
+	if(lane_prediction_flag_ & 0x01) {
+		color = CV_RGB(0, 0, 255);
+	} else if(right_lane_quality_ > 1) {
+		color = CV_RGB(0, 255, 0);
+	} else {
+		color = CV_RGB(0x80, 0, 0x80);
+	}
+
+	int right_u0;
+	int right_v0;
+	int right_u;
+	int right_v;
+
+	for(float x = start_dist; x <= right_view_range_out_; x += 0.1f) {
+		// Draw right lane
+		y = cr3 * std::pow(x, 3) + cr2 * std::pow(x, 2) + cr1 * x + cr0;
+
+		camera_calibration_->convertWorld2Image(x, y, image_u, image_v);
+
+		image_u = image_u * scale_factor_;
+		image_v = image_v * scale_factor_;
+
+		if(x > start_dist) {
+			right_u0 = right_u;
+			right_v0 = right_v;
+			right_u  = static_cast<int>(image_u);
+			right_v  = static_cast<int>(image_v);
+		} else {
+			right_u  = static_cast<int>(image_u);
+			right_v  = static_cast<int>(image_v);
+			right_u0 = right_u;
+			right_v0 = right_v;
+		}
+
+		if(right_view_range_v < right_v) {
+			cv::line(image, cv::Point(right_u0 + 1, right_v0), cv::Point(right_u + 1, right_v), color, 2);
+		}
+	}
+
+	// If the right lane is dual
+	if(right_dual_lane_flag_) {
+		for(float x = start_dist; x <= right_view_range_out_; x += 0.1f) {
+			y = cr3 * std::pow(x, 3) + cr2 * std::pow(x, 2) + cr1 * x + cr0 - dual_lane_draw_width_;
+
+			camera_calibration_->convertWorld2Image(x, y, image_u, image_v);
+
+			image_u = image_u * scale_factor_;
+			image_v = image_v * scale_factor_;
+
+			if(x > start_dist) {
+				right_u0 = right_u;
+				right_v0 = right_v;
+				right_u  = static_cast<int>(image_u);
+				right_v  = static_cast<int>(image_v);
+			} else {
+				right_u  = static_cast<int>(image_u);
+				right_v  = static_cast<int>(image_v);
+				right_u0 = right_u;
+				right_v0 = right_v;
+			}
+
+			if(right_view_range_v < right_v) {
+				cv::line(image, cv::Point(right_u0 - 1, right_v0), cv::Point(right_u - 1, right_v), color, 2);
+			}
+		}
+	}
+}
+
+void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate) {
+	vehicle_speed_ = vehicle_speed;
+	yaw_rate_      = yaw_rate;
+
+	image_preprocessor_->resizeAllImage(color_image);
+
+	// Compute the roi region
+	setLaneDetectionROI();
+
+	// If need to reset lane roi, initialize lane equation
+	if(init_lane_roi_) {
+		feature_selection_->makeInitialLaneROI(curve_param_.left_curve_, curve_param_.right_curve_);
+
+		init_lane_roi_ = 0;
+	}
+
+	/******************
+        Image preprocessing
+        *******************/
+	image_preprocessor_->convertBGR2YUV422(yuv_image_quarter_);
+	// image_preprocessor_->convertYUV2Em(yuv_image_quarter_, em_image_, start_line_, end_line_);
+
+	// image_preprocessor_->convertBGR2Gray(image_preprocessor_->quarter_resized_image_, gray_image_);
+
+	for(int i = 0; i < image_preprocessor_->quarter_resized_image_.rows; ++i) {
+		for(int j = 0; j < image_preprocessor_->quarter_resized_image_.cols; ++j) {
+			em_image_[i * image_preprocessor_->quarter_resized_image_.cols + j] = (image_preprocessor_->quarter_resized_image_.data[(i * image_preprocessor_->quarter_resized_image_.cols + j) * 3 + 0] + image_preprocessor_->quarter_resized_image_.data[(i * image_preprocessor_->quarter_resized_image_.cols + j) * 3 + 1]) / 2;
+		}
+	}
+
+	/*******************
+        Test for lane change
+        *******************/
+	if(curve_param_.left_curve_[3] < -lane_change_offset_) {
+		lane_change_flag_ = 1;
+
+		// Right lane -> left lane
+		curve_param_.right_track_valid_ = curve_param_.left_track_valid_;
+
+		// Use multiple features to track in quadratic curve fitting
+		curve_param_.right_tracked_feature_x_ = curve_param_.left_tracked_feature_x_;
+		curve_param_.right_tracked_feature_y_ = curve_param_.left_tracked_feature_y_;
+		curve_param_.right_curve_             = curve_param_.left_curve_;
+
+		curve_param_.left_curve_[3] = curve_param_.right_curve_[3] + lane_width_;
+
+		curve_param_.num_right_tracked_feature_ = curve_param_.num_left_tracked_feature_;
+
+		// Invalidate the left tracked feature
+		curve_param_.left_track_valid_ = 0;
+
+		// Initialize kalman filter
+		left_track_init_flag_  = 0;
+		right_track_init_flag_ = 0;
+	} else if(curve_param_.right_curve_[3] > lane_change_offset_) {
+		lane_change_flag_ = 2;
+
+		// Left lane -> right lane
+		curve_param_.left_track_valid_ = curve_param_.right_track_valid_;
+
+		// Use multiple features to track in the quadratic curve fitting
+		curve_param_.left_tracked_feature_x_ = curve_param_.right_tracked_feature_x_;
+		curve_param_.left_tracked_feature_y_ = curve_param_.right_tracked_feature_y_;
+		curve_param_.left_curve_             = curve_param_.right_curve_;
+
+		curve_param_.right_curve_[3] = curve_param_.left_curve_[3] - lane_width_;
+
+		curve_param_.num_left_tracked_feature_ = curve_param_.num_right_tracked_feature_;
+
+		// Invalidate the right tracked feature
+		curve_param_.right_track_valid_ = 0;
+
+		// Initialize kalman filter
+		left_track_init_flag_  = 0;
+		right_track_init_flag_ = 0;
+	} else {
+		lane_change_flag_ = 0;
+
+		// Test for lane feature tracking failure count
+		if(no_lane_feature_count_ == g_max_lane_feature_miss_count) {
+			no_lane_feature_count_ = 0;
+
+			// Initialize lane roi
+			init_lane_roi_ = 1;
+		}
+	}
+
+	/************************
+        Lane candidate extraction
+        *************************/
+	feature_extractor_->computeMarkerWidthLookupTable(camera_calibration_, start_line_);
+
+	checkLDValidity();
+
+	edge_image_ = feature_extractor_->detectPosNegEdge(camera_calibration_, em_image_, curve_param_.left_curve_, curve_param_.right_curve_, start_line_, end_line_);
+	peak_image_ = feature_extractor_->findEdgePeak(camera_calibration_, em_image_, edge_image_, curve_param_.left_curve_, curve_param_.right_curve_, left_dual_lane_flag_, right_dual_lane_flag_, start_line_, end_line_);
+
+	left_lane_feature_.clear();
+	right_lane_feature_.clear();
+
+	feature_extractor_->clusterEdgePeak(peak_image_, edge_image_, left_lane_feature_, right_lane_feature_, lane_feature_x_, lane_feature_y_);
+
+	num_left_lane_feature_  = left_lane_feature_.size();
+	num_right_lane_feature_ = right_lane_feature_.size();
+
+	// road_marking_flag_ = feature_extractor_->detectRoadMarking(camera_calibration_, left_lane_feature_, right_lane_feature_, curve_param_.left_curve_, curve_param_.right_curve_, end_line_);
+	road_marking_flag_ = 0;
+
+	int len_tar_seam_pattern = tar_seam_detector_->detectTarSeamPattern(camera_calibration_, left_lane_feature_, curve_param_.left_curve_, curve_param_.right_curve_);
+	len_tar_seam_pattern += tar_seam_detector_->detectTarSeamPattern(camera_calibration_, right_lane_feature_, curve_param_.left_curve_, curve_param_.right_curve_);
+	tar_seam_area_flag_ = tar_seam_detector_->recognizeTarSeamArea(len_tar_seam_pattern, road_marking_flag_, left_lane_quality_, right_lane_quality_);
+	// tar_seam_area_flag_ = 0;
+
+	std::array<float, 2> lane_track_roi_width = feature_selection_->determineLaneTrackROIWidth(camera_calibration_, curve_param_.left_curve_, curve_param_.right_curve_, left_lane_quality_, right_lane_quality_, left_lane_feature_, right_lane_feature_, tar_seam_area_flag_, road_marking_flag_);
+
+	left_lane_track_roi_width_  = lane_track_roi_width[0];
+	right_lane_track_roi_width_ = lane_track_roi_width[1];
+
+	lane_color_recognizer_->recognizeLaneMarkerColors(yuv_image_quarter_, left_lane_feature_, right_lane_feature_);
+
+	/*************************
+        Estimate vehicle egomotion
+        **************************/
+	vehicle_model_->computeVehicleEgomotion(vehicle_speed_, yaw_rate_, time_step_, vehicle_dx_, vehicle_dy_, vehicle_yaw_);
+
+	// Compute lane feature histogram to set the roi for lane detection
+	if(feature_selection_->computeLaneFeatureHistogram(camera_calibration_, left_lane_feature_, right_lane_feature_, vehicle_speed_) == 1) {
+		start_lane_detection_ = 1;
+	}
+
+	/***********************
+        Find inner lane features
+        ************************/
+	// For normal lanes
+	dual_lane_flag_ = feature_selection_->findInnerLaneCandidates(camera_calibration_, left_lane_feature_, left_inner_lane_feature_, right_lane_feature_, right_inner_lane_feature_, curve_param_.left_curve_, curve_param_.right_curve_, vehicle_speed_, vehicle_yaw_, road_marking_flag_ | tar_seam_area_flag_);
+
+	num_left_inner_lane_feature_  = left_inner_lane_feature_.size();
+	num_right_inner_lane_feature_ = right_inner_lane_feature_.size();
+
+	// Save the previous dual lane flag
+	left_dual_lane_flag_prev_  = left_dual_lane_flag_;
+	right_dual_lane_flag_prev_ = right_dual_lane_flag_;
+
+	// Assign the current dual lane flag
+	left_dual_lane_flag_  = dual_lane_flag_ & 0x01;
+	right_dual_lane_flag_ = (dual_lane_flag_ >> 1) & 0x01;
+
+	/*********************
+        Lane feature selection
+        **********************/
+	// Set roi using the curve fitting result of the previous frame and select lane features in the roi
+	num_left_detected_feature_  = 0;
+	num_right_detected_feature_ = 0;
+
+	left_detected_lane_feature_.clear();
+	right_detected_lane_feature_.clear();
+
+	int corrected_position = 0;
+
+	if(lane_detection_state_ == 1 && start_lane_detection_) {
+		if(lane_change_flag_ == 0 && tar_seam_area_flag_ == 0) {
+			corrected_position = feature_selection_->correctTrackROI(curve_param_.left_curve_, curve_param_.right_curve_, left_lane_quality_, right_lane_quality_);
+
+			// If the dual lane flag is changed, set corrected position flag
+			corrected_position |= (left_dual_lane_flag_ != left_dual_lane_flag_prev_);
+			corrected_position |= ((right_dual_lane_flag_ != right_dual_lane_flag_prev_) << 1);
+		}
+
+		// Select left lane features
+		left_roi_width_ = feature_selection_->selectLaneFeatureInROI(camera_calibration_, left_inner_lane_feature_, curve_param_.left_curve_, left_detected_lane_feature_, 0, left_lane_track_roi_width_, left_lane_quality_, tar_seam_area_flag_);
+
+		// Select right lane features
+		right_roi_width_ = feature_selection_->selectLaneFeatureInROI(camera_calibration_, right_inner_lane_feature_, curve_param_.right_curve_, right_detected_lane_feature_, 1, right_lane_track_roi_width_, right_lane_quality_, tar_seam_area_flag_);
+
+		num_left_detected_feature_  = left_detected_lane_feature_.size();
+		num_right_detected_feature_ = right_detected_lane_feature_.size();
+
+		if(num_left_detected_feature_ == 0 && num_right_detected_feature_ == 0) {
+			lane_detection_state_ = 0;
+
+			// Increase lane feature missing count to reset lane roi
+			no_lane_feature_count_++;
+		} else {
+			// Reset lane feature missing count
+			no_lane_feature_count_ = 0;
+		}
+	}
+
+	// In this state, find lane pair in the roi
+	if(lane_detection_state_ == 0 && start_lane_detection_) {
+		// Detect lane features
+		if(lane_change_flag_ == 0) {
+			feature_selection_->initLaneTrackROI(curve_param_.left_curve_, curve_param_.right_curve_, 3);
+		}
+
+		feature_selection_->detectLaneMarkingCandidates(camera_calibration_, left_inner_lane_feature_, left_detected_lane_feature_, right_inner_lane_feature_, right_detected_lane_feature_, left_lane_mark_flg_, right_lane_mark_flg_, curve_param_.left_curve_, curve_param_.right_curve_, road_marking_flag_);
+
+		num_left_detected_feature_  = left_detected_lane_feature_.size();
+		num_right_detected_feature_ = right_detected_lane_feature_.size();
+
+		if(num_left_detected_feature_ > 0 || num_right_detected_feature_ > 0) {
+			lane_detection_state_ = 1;
+
+			// Reset lane feature missing count
+			no_lane_feature_count_ = 0;
+		} else {
+			no_lane_feature_count_++;
+		}
+
+		left_track_init_flag_  = 0;
+		right_track_init_flag_ = 0;
+	}
+
+	// Recognize lane color and perform the selected lane feature filtering based on the lane color
+	left_lane_color_  = lane_color_recognizer_->recognizeLaneColor(left_detected_lane_feature_, 0, left_lane_quality_);
+	right_lane_color_ = lane_color_recognizer_->recognizeLaneColor(right_detected_lane_feature_, 1, right_lane_quality_);
+
+	lane_color_recognizer_->filterLaneFeatureByLaneColor(left_detected_lane_feature_, left_lane_color_);
+	lane_color_recognizer_->filterLaneFeatureByLaneColor(right_detected_lane_feature_, right_lane_color_);
+
+	left_lane_marker_width_  = feature_extractor_->computeLaneMarkerWidth(left_detected_lane_feature_);
+	right_lane_marker_width_ = feature_extractor_->computeLaneMarkerWidth(right_detected_lane_feature_);
+
+	/************
+        Curve fitting
+        *************/
+	// If the number of lane features is more than 0
+	left_view_range_  = 0.0f;
+	right_view_range_ = 0.0f;
+
+	// Initialize inlier ratio
+	left_inlier_ratio_  = 0.0f;
+	right_inlier_ratio_ = 0.0f;
+
+	if(vehicle_speed_ > min_speed_lane_detection_) {
+		// Track feature points detected in the previous frame
+		lane_curve_track_->trackFeaturePoints(vehicle_dx_, vehicle_dy_, vehicle_yaw_, curve_param_);
+
+		valid_flag_ = lane_curve_fitting_->fitLaneEquation(camera_calibration_, left_detected_lane_feature_, right_detected_lane_feature_, curve_param_, left_view_range_, right_view_range_, left_inlier_ratio_, right_inlier_ratio_, num_left_inlier_points_, num_right_inlier_points_);
+
+		left_curve_valid_flag_  = valid_flag_ & 0x01;
+		right_curve_valid_flag_ = (valid_flag_ & 0x02) >> 1;
+
+		left_prediction_error_ = lane_curve_track_->trackLaneCurve(curve_param_.left_curve_, left_track_init_flag_, vehicle_speed_, yaw_rate_, time_step_, 0, left_curve_valid_flag_ | (lane_change_flag_ == 1), corrected_position & 0x01);
+
+		right_prediction_error_ = lane_curve_track_->trackLaneCurve(curve_param_.right_curve_, right_track_init_flag_, vehicle_speed_, yaw_rate_, time_step_, 1, right_curve_valid_flag_ | (lane_change_flag_ == 2), corrected_position & 0x02);
+
+		// If failed to detect both lane
+		if(right_curve_valid_flag_ == 0 && left_curve_valid_flag_ == 0) {
+			lane_detection_state_ = 0;
+		}
+	}
+
+	/********************
+        Lane type recognition
+        *********************/
+	int left_lane_type = lane_type_recognizer_->recognizeLaneType(camera_calibration_, left_detected_lane_feature_, curve_param_.left_curve_);
+
+	left_lane_type_ = lane_type_recognizer_->trackLaneType(left_lane_type, 0);
+
+	int right_lane_type = lane_type_recognizer_->recognizeLaneType(camera_calibration_, right_detected_lane_feature_, curve_param_.right_curve_);
+
+	right_lane_type_ = lane_type_recognizer_->trackLaneType(right_lane_type, 1);
+
+	/**************************
+        Lane reliability estimation
+        ***************************/
+
+	if(num_left_detected_feature_ == 0 && left_lane_type == lane_type_recognizer_->lane_type_solid_) {
+		left_lane_quality_ = 0;
+	} else {
+		left_lane_quality_ = lane_reliability_decision_->decideLaneQuality(lane_curve_fitting_->lane_parallel_flag_, 0, left_prediction_error_, left_view_range_, left_curve_valid_flag_, left_inlier_ratio_, num_left_inlier_points_);
+	}
+
+	if(num_right_detected_feature_ == 0 && right_lane_type == lane_type_recognizer_->lane_type_solid_) {
+		right_lane_quality_ = 0;
+	} else {
+		right_lane_quality_ = lane_reliability_decision_->decideLaneQuality(lane_curve_fitting_->lane_parallel_flag_, 1, right_prediction_error_, right_view_range_, right_curve_valid_flag_, right_inlier_ratio_, num_right_inlier_points_);
+	}
+
+	// If the reliability of the detected lane is 0, set the view range to 0
+	if(left_lane_quality_ == 0) {
+		left_view_range_ = 0.0f;
+	}
+
+	if(right_lane_quality_ == 0) {
+		right_view_range_ = 0.0f;
+	}
+
+	/********************
+        View range estimation
+        *********************/
+	left_view_range_estimation_  = lane_reliability_decision_->trackViewRange(vehicle_speed_, left_view_range_, left_view_range_estimation_);
+	right_view_range_estimation_ = lane_reliability_decision_->trackViewRange(vehicle_speed_, right_view_range_, right_view_range_estimation_);
+
+	/**********************
+        Estimate the lane width
+        ***********************/
+	float current_lane_width = curve_param_.left_curve_[3] - curve_param_.right_curve_[3];
+
+	// If the width of lane is greater than the iso standard
+	if(left_lane_quality_ >= 1 && right_lane_quality_ >= 1 && (current_lane_width < g_min_lane_width || current_lane_width > g_max_lane_width)) {
+		// Stop tracking the lane and transit to detection mode
+		lane_detection_state_ = 0;
+
+		// Initialize lane roi
+		init_lane_roi_ = 1;
+
+		lane_width_            = g_default_lane_width;
+		lane_width_filter_out_ = lane_width_;
+
+		// Update lane width
+	} else if(left_lane_quality_ >= 2 && right_lane_quality_ >= 2) {
+		// If the lane is first detected
+		if(initial_lane_detection_ == 0) {
+			initial_lane_detection_ = 1;
+
+			lane_width_            = current_lane_width;
+			lane_width_filter_out_ = lane_width_;
+		} else if(road_marking_flag_ == 0) {
+			lane_width_            = (current_lane_width * lane_width_weight1_) + (lane_width_ * lane_width_weight2_);
+			lane_width_filter_out_ = lane_width_;
+		}
+	}
+
+	/****************************
+        Autofix & image stabilization
+        *****************************/
+	// if (left_lane_quality_ > 1 &&
+	//     right_lane_quality_ > 1)
+	// {
+	//     // Project lane equation in the world-coordinate into the image coordinate
+	//     camera_calibration_->convertLineWorld2Image(curve_param_.left_curve_[2], curve_param_.left_curve_[3], left_line_slope_, left_line_offset_);
+	//     camera_calibration_->convertLineWorld2Image(curve_param_.right_curve_[2], curve_param_.right_curve_[3], right_line_slope_, right_line_offset_);
+
+	//     lane_van_v_ = (right_line_offset_ - left_line_offset_) / (left_line_slope_ - right_line_slope_);
+	//     lane_van_u_ = left_line_slope_ * lane_van_v_ + left_line_offset_;
+
+	//     // Test for the validity of the vanishing point
+	//     if (lane_van_v_ > min_valid_vanishing_point_v_ && lane_van_v_ < max_valid_vanishing_point_v_)
+	//     {
+	//         lane_van_point_valid_ = 1;
+	//     }
+	//     else
+	//     {
+	//         lane_van_point_valid_ = 0;
+	//     }
+
+	//     if (left_view_range_estimation_ >= 10.0f && right_view_range_estimation_ >= 10.0f && lane_van_point_valid_)
+	//     {
+	//         camera_calibration_->autoFixRotation(vehicle_speed_, yaw_rate_, lane_van_u_, lane_van_v_);
+	//     }
+	// }
+
+	// camera_calibration_->calibAutoFixBySingleLane(curve_param_,
+	//                                               left_lane_quality_, right_lane_quality_,
+	//                                               left_view_range_estimation_, right_view_range_estimation_,
+	//                                               vehicle_speed_, yaw_rate_);
+
+	// Copy the lane curve to the output lane equation
+	// left_lane_out_  = curve_param_.left_curve_;
+	// right_lane_out_ = curve_param_.right_curve_;
+
+    
+
+	// If one lane has high quality and the opposite one is of low quality, estimate the opposite lane
+	// lane_prediction_flag_ = undetected_lane_prediction_->predictOppositeLane(curve_param_.left_curve_, curve_param_.right_curve_, lane_width_, left_view_range_estimation_, right_view_range_estimation_, left_lane_type, right_lane_type, left_lane_marker_width_, right_lane_marker_width_, left_lane_quality_, right_lane_quality_, vehicle_speed, left_view_range_out_, right_view_range_out_, left_lane_out_, right_lane_out_);
+
+    if(left_lane_quality_ > 1) {
+        left_lane_out_  = curve_param_.left_curve_;
+        left_lane_out_prev_ = left_lane_out_;
+        left_view_range_out_ = left_view_range_estimation_;
+    } else {
+        left_lane_out_ = left_lane_out_prev_;
+    }
+
+    if(right_lane_quality_ > 1) {
+        right_lane_out_ = curve_param_.right_curve_;
+        right_lane_out_prev_ = right_lane_out_;
+        right_view_range_out_ = right_view_range_estimation_;
+    } else {
+        right_lane_out_ = right_lane_out_prev_;
+    }
+
+
+	if(!visualization_) {
+		return;
+	}
+
+	// int draw_width = g_image_width + 350;
+	int draw_width = g_image_half_width + top_view_width_;
+
+	cv::Mat img = cv::Mat::zeros(g_image_half_height + 2 * g_image_quarter_height, draw_width, CV_8UC3);
+
+	// Original image
+	// color_image.copyTo(img.rowRange(0, g_image_height).colRange(0, g_image_width));
+	image_preprocessor_->half_resized_image_.copyTo(img.rowRange(0, g_image_half_height).colRange(0, g_image_half_width));
+
+	// Edge image
+	int max_edge = 1;
+
+	for(int i = 0; i < g_image_quarter_height * g_image_quarter_width; ++i) {
+		if(edge_image_[i] > max_edge) {
+			max_edge = edge_image_[i];
+		}
+	}
+
+	for(int i = 0; i < g_image_quarter_height; ++i) {
+		int index1 = i * g_image_quarter_width;
+
+		for(int j = 0; j < g_image_quarter_width; ++j) {
+			int index2 = index1 + j;
+			// int img_idx = (i + g_image_height) * g_image_width + (j + g_image_quarter_width);
+			// int img_idx = (i + g_image_height) * draw_width + (j);
+			int img_idx = (i + g_image_half_height) * draw_width + (j);
+
+			img.data[img_idx * 3 + 0] = static_cast<unsigned char>((edge_image_[index2] * 127) / max_edge + 127);
+			img.data[img_idx * 3 + 1] = static_cast<unsigned char>((edge_image_[index2] * 127) / max_edge + 127);
+			img.data[img_idx * 3 + 2] = static_cast<unsigned char>((edge_image_[index2] * 127) / max_edge + 127);
+		}
+	}
+
+	// Peak image
+	for(int i = start_line_; i < end_line_; ++i) {
+		unsigned int row_index = i * g_image_quarter_width;
+
+		for(int j = 0; j < g_image_quarter_width; ++j) {
+			unsigned int index = row_index + j;
+			// int img_idx = (i + g_image_height) * g_image_width + (j + 2 * g_image_quarter_width);
+			// int img_idx = (i + g_image_height) * draw_width + (j + g_image_quarter_width);
+			int img_idx = (i + g_image_half_height) * draw_width + (j + g_image_quarter_width);
+
+			if(peak_image_[index] == feature_extractor_->positive_lane_edge_) {
+				img.data[3 * img_idx + 0] = 255;
+			} else if(peak_image_[index] == feature_extractor_->positive_edge_) {
+				img.data[3 * img_idx + 0] = 255;
+				img.data[3 * img_idx + 1] = 255;
+			} else if(peak_image_[index] == feature_extractor_->negative_lane_edge_) {
+				img.data[3 * img_idx + 2] = 255;
+			} else if(peak_image_[index] == feature_extractor_->negative_edge_) {
+				img.data[3 * img_idx + 1] = 255;
+				img.data[3 * img_idx + 2] = 255;
+			}
+		}
+	}
+
+	// Cluster image
+	for(int i = 0; i < num_left_lane_feature_; ++i) {
+		for(int j = 0; j < left_lane_feature_[i].length_line_; ++j) {
+			if(left_lane_feature_[i].point_x_[j] >= 0 && left_lane_feature_[i].point_x_[j] < g_image_quarter_width && left_lane_feature_[i].point_y_[j] >= 0 && left_lane_feature_[i].point_y_[j] < g_image_quarter_height) {
+				// int img_idx = (left_lane_feature_[i].point_y_[j] + g_image_height) * g_image_width + (left_lane_feature_[i].point_x_[j] + 3 * g_image_quarter_width);
+				// int img_idx = (left_lane_feature_[i].point_y_[j] + g_image_height) * draw_width + (left_lane_feature_[i].point_x_[j] + 2 * g_image_quarter_width);
+				int img_idx = (left_lane_feature_[i].point_y_[j] + g_image_half_height + g_image_quarter_height) * draw_width + (left_lane_feature_[i].point_x_[j]);
+
+				img.data[img_idx * 3 + 0] = static_cast<unsigned char>(200 + i);
+			}
+		}
+	}
+
+	for(int i = 0; i < num_right_lane_feature_; ++i) {
+		for(int j = 0; j < right_lane_feature_[i].length_line_; ++j) {
+			if(right_lane_feature_[i].point_x_[j] >= 0 && right_lane_feature_[i].point_x_[j] < g_image_quarter_width && right_lane_feature_[i].point_y_[j] >= 0 && right_lane_feature_[i].point_y_[j] < g_image_quarter_height) {
+				// int img_idx = (right_lane_feature_[i].point_y_[j] + g_image_height) * g_image_width + (right_lane_feature_[i].point_x_[j] + 3 * g_image_quarter_width);
+				// int img_idx = (right_lane_feature_[i].point_y_[j] + g_image_height) * draw_width + (right_lane_feature_[i].point_x_[j] + 2 * g_image_quarter_width);
+				int img_idx = (right_lane_feature_[i].point_y_[j] + g_image_half_height + g_image_quarter_height) * draw_width + (right_lane_feature_[i].point_x_[j]);
+
+				img.data[img_idx * 3 + 2] = static_cast<unsigned char>(200 + i);
+			}
+		}
+	}
+
+	// Em image
+	for(int i = 0; i < g_image_quarter_height; ++i) {
+		int index1 = i * g_image_quarter_width;
+
+		for(int j = 0; j < g_image_quarter_width; ++j) {
+			int index2 = index1 + j;
+			// int img_idx = (i + g_image_height) * draw_width + (j + 3 * g_image_quarter_width);
+			int img_idx = (i + g_image_half_height + g_image_quarter_height) * draw_width + (j + g_image_quarter_width);
+
+			img.data[img_idx * 3 + 0] = em_image_[index2];
+			img.data[img_idx * 3 + 1] = em_image_[index2];
+			img.data[img_idx * 3 + 2] = em_image_[index2];
+		}
+	}
+
+	cv::Mat crop_img;
+
+	// // cv::Mat crop_img = img(cv::Rect(3 * g_image_quarter_width, g_image_height, g_image_quarter_width, g_image_quarter_height));
+	crop_img = img(cv::Rect(g_image_quarter_width, g_image_half_height + g_image_quarter_height, g_image_quarter_width, g_image_quarter_height));
+
+	drawLaneSelection(crop_img, g_image_quarter_width, g_image_quarter_height);
+
+	// crop_img = img(cv::Rect(g_image_width, 0, 549, 1098));
+	crop_img = img(cv::Rect(g_image_half_width, 0, top_view_width_, top_view_height_));
+
+	drawCurveFitting(crop_img);
+
+	// crop_img = img(cv::Rect(0, 0, g_image_width, g_image_height));
+	crop_img = img(cv::Rect(0, 0, g_image_half_width, g_image_half_height));
+
+	drawLaneDetection(crop_img, g_image_half_width, g_image_half_height);
+
+	cv::resize(img, debug_image_, cv::Size(img.cols / 2, img.rows / 2));
+}
+}  // namespace egolane

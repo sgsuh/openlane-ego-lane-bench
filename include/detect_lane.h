@@ -1,0 +1,252 @@
+#pragma once
+
+#include <memory>
+
+#include <opencv2/opencv.hpp>
+
+#include "calibrate_camera.h"
+#include "common.h"
+#include "decide_lane_reliability.h"
+#include "detect_tar_seam.h"
+#include "extract_feature.h"
+#include "fit_lane_curve.h"
+#include "predict_undetected_lane.h"
+#include "preprocess_image.h"
+#include "recognize_lane_color.h"
+#include "recognize_lane_type.h"
+#include "select_feature.h"
+#include "track_lane_curve.h"
+#include "vehicle_model.h"
+
+namespace egolane {
+// Ego lane output in the world coordinate (origin on the ground below the camera, x forward, y left)
+// Curve: y = c[0] * x^3 + c[1] * x^2 + c[2] * x + c[3]
+struct LaneResult {
+	std::array<float, 4> left_curve_;
+	std::array<float, 4> right_curve_;
+
+	float left_view_range_;
+	float right_view_range_;
+
+	int left_quality_;
+	int right_quality_;
+
+	int left_type_;
+	int right_type_;
+
+	int left_color_;
+	int right_color_;
+};
+
+class LaneDetector {
+   public:
+	LaneDetector(const Eigen::Matrix3f& intrinsic, const Eigen::Matrix4f& extrinsic);
+	virtual ~LaneDetector();
+
+	// vehicle_speed: km/h, yaw_rate: deg/s
+	void run(cv::Mat& color_image, float vehicle_speed, float yaw_rate);
+
+	LaneResult getResult() const;
+
+	void setVisualization(bool enable) { visualization_ = enable; }
+
+	const cv::Mat& getDebugImage() const { return debug_image_; }
+
+   protected:
+	void setLaneDetectionROI();
+	void setFarROI();
+
+	void checkLDValidity();
+
+	float computeClosestVisibleDistance();
+	void drawLaneSelection(cv::Mat& image, int image_width, int image_height);
+
+	void drawCurveFitting(cv::Mat& img_world);
+	void drawLaneDetection(cv::Mat& image, int image_width, int image_height);
+
+	const int far_roi_width_               = 160;
+	const int far_roi_preprocess_radius_   = 20;  // 80
+	const int far_roi_height_              = 40;
+	const int min_valid_vanishing_point_v_ = g_image_quarter_height / 2 - 50;
+	const int max_valid_vanishing_point_v_ = g_image_quarter_height / 2 + 50;
+
+	const float roi_fartest_distance_world = 40.0f;
+	// const float roi_fartest_distance_world = 60.0f;
+	const float roi_closest_distance_world = 0.5f;
+    // const float roi_closest_distance_world = 0.1f;
+	const float lane_change_offset_        = 0.5f;
+	const float min_speed_lane_detection_  = 3.0f;
+	const float time_step_                 = g_vehicle_dynamics_sample_time_step;
+	const float scale_factor_              = 2.0f;
+	const float dual_lane_draw_width_      = 0.2f;
+	const float lane_width_weight1_        = 0.05f;
+	const float lane_width_weight2_        = 0.95f;
+
+	// Bird's eye view drawing size
+	const int top_view_width_  = g_image_height / 2;
+	const int top_view_height_ = g_image_height;
+
+	std::shared_ptr<CameraCalibration>        camera_calibration_;
+	std::shared_ptr<FeatureSelection>         feature_selection_;
+	std::shared_ptr<LaneCurveTrack>           lane_curve_track_;
+	std::shared_ptr<ImagePreprocessor>        image_preprocessor_;
+	std::shared_ptr<FeatureExtractor>         feature_extractor_;
+	std::shared_ptr<LaneColorRecognizer>      lane_color_recognizer_;
+	std::shared_ptr<VehicleModel>             vehicle_model_;
+	std::shared_ptr<LaneCurveFitting>         lane_curve_fitting_;
+	std::shared_ptr<LaneTypeRecognizer>       lane_type_recognizer_;
+	std::shared_ptr<LaneReliabilityDecision>  lane_reliability_decision_;
+	std::shared_ptr<UndetectedLanePrediction> undetected_lane_prediction_;
+	std::shared_ptr<TarSeamDetector>          tar_seam_detector_;
+
+	CurveParam curve_param_;
+
+	// Set first frame flag
+	int first_frame_flag_;
+
+	int lane_detection_state_;
+	int start_lane_detection_;
+	int init_lane_roi_;
+	int lane_change_flag_;
+
+	// Flags that indicates lane curves are initialized
+	int left_track_init_flag_;
+	int right_track_init_flag_;
+
+	int no_lane_feature_count_;
+
+	float lane_width_;
+	float lane_width_filter_out_;
+
+	int vanishing_x_;
+	int vanishing_y_;
+
+	float left_lane_marker_width_;
+	float right_lane_marker_width_;
+
+	int left_dual_lane_flag_;
+	int right_dual_lane_flag_;
+
+	int left_dual_lane_flag_prev_;
+	int right_dual_lane_flag_prev_;
+
+	int num_left_inlier_points_;
+	int num_right_inlier_points_;
+
+	float vehicle_speed_;
+	float yaw_rate_;
+
+	int start_line_;
+	int end_line_;
+
+	int far_roi_center_;
+	int far_roi_top_;
+
+	int left_lane_quality_;
+	int right_lane_quality_;
+
+	int num_left_lane_feature_;
+	int num_right_lane_feature_;
+
+	float left_lane_track_roi_width_;
+	float right_lane_track_roi_width_;
+
+	int dual_lane_flag_;
+
+	int num_left_inner_lane_feature_;
+	int num_right_inner_lane_feature_;
+
+	int num_left_detected_feature_;
+	int num_right_detected_feature_;
+
+	int left_roi_width_;
+	int right_roi_width_;
+
+	int left_lane_mark_flg_;
+	int right_lane_mark_flg_;
+
+	int left_lane_color_;
+	int right_lane_color_;
+
+	float left_view_range_;
+	float right_view_range_;
+
+	float left_inlier_ratio_;
+	float right_inlier_ratio_;
+
+	float vehicle_dx_;
+	float vehicle_dy_;
+	float vehicle_yaw_;
+
+	int valid_flag_;
+
+	int left_curve_valid_flag_;
+	int right_curve_valid_flag_;
+
+	int left_lane_type_;
+	int right_lane_type_;
+
+	float left_view_range_estimation_;
+	float right_view_range_estimation_;
+
+	int initial_lane_detection_;
+
+	float left_line_slope_;
+	float left_line_offset_;
+
+	float right_line_slope_;
+	float right_line_offset_;
+
+	float lane_van_v_;
+	float lane_van_u_;
+
+	int lane_van_point_valid_;
+
+	int lane_prediction_flag_;
+
+	float left_view_range_out_;
+	float right_view_range_out_;
+
+	int road_marking_flag_;
+	int tar_seam_area_flag_;
+
+	std::vector<unsigned char> yuv_image_quarter_;
+	std::vector<unsigned char> yuv_image_half_;
+	std::vector<unsigned char> em_image_;
+
+	std::vector<int> edge_image_;
+	std::vector<int> peak_image_;
+
+	std::vector<int> lane_feature_x_;
+	std::vector<int> lane_feature_y_;
+
+	std::vector<LaneFeature> left_lane_feature_;
+	std::vector<LaneFeature> right_lane_feature_;
+
+	std::vector<LaneFeature> left_inner_lane_feature_;
+	std::vector<LaneFeature> right_inner_lane_feature_;
+
+	std::vector<LaneFeature> left_detected_lane_feature_;
+	std::vector<LaneFeature> right_detected_lane_feature_;
+
+	std::array<float, 4> left_curve_track_;
+	std::array<float, 4> right_curve_track_;
+
+	std::array<float, 4> left_prediction_error_;
+	std::array<float, 4> right_prediction_error_;
+
+	std::array<float, 4> left_lane_out_;
+	std::array<float, 4> right_lane_out_;
+
+    std::array<float, 4> left_lane_out_prev_;
+	std::array<float, 4> right_lane_out_prev_;
+
+	cv::Mat gray_image_;
+
+	int cnt_left_failure_;
+	int cnt_right_failure_;
+
+	bool    visualization_ = false;
+	cv::Mat debug_image_;
+};
+}  // namespace egolane
