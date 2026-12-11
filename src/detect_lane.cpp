@@ -1104,6 +1104,20 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 		right_lane_quality_ = lane_reliability_decision_->decideLaneQuality(lane_curve_fitting_->lane_parallel_flag_, 1, right_prediction_error_, right_view_range_, right_curve_valid_flag_, right_inlier_ratio_, num_right_inlier_points_);
 	}
 
+	{
+		const bool left_solid_no_feature  = num_left_detected_feature_ == 0 && left_lane_type == lane_type_recognizer_->lane_type_solid_;
+		const bool right_solid_no_feature = num_right_detected_feature_ == 0 && right_lane_type == lane_type_recognizer_->lane_type_solid_;
+
+		debug_.speed_gate           = vehicle_speed_ > min_speed_lane_detection_;
+		debug_.start_lane_detection = start_lane_detection_;
+		debug_.lane_change_flag     = lane_change_flag_;
+		debug_.tar_seam_area_flag   = tar_seam_area_flag_;
+		debug_.parallel_flag        = lane_curve_fitting_->lane_parallel_flag_;
+
+		debug_.left = {left_curve_valid_flag_, lane_curve_fitting_->invalid_reason_[0], left_solid_no_feature, num_left_lane_feature_, num_left_inner_lane_feature_, num_left_detected_feature_, num_left_inlier_points_, left_inlier_ratio_, left_view_range_, left_prediction_error_, left_solid_no_feature ? 0.0f : lane_reliability_decision_->last_raw_score_[0], left_solid_no_feature ? 0.0f : lane_reliability_decision_->last_score_[0]};
+		debug_.right = {right_curve_valid_flag_, lane_curve_fitting_->invalid_reason_[1], right_solid_no_feature, num_right_lane_feature_, num_right_inner_lane_feature_, num_right_detected_feature_, num_right_inlier_points_, right_inlier_ratio_, right_view_range_, right_prediction_error_, right_solid_no_feature ? 0.0f : lane_reliability_decision_->last_raw_score_[1], right_solid_no_feature ? 0.0f : lane_reliability_decision_->last_score_[1]};
+	}
+
 	// If the reliability of the detected lane is 0, set the view range to 0
 	if(left_lane_quality_ == 0) {
 		left_view_range_ = 0.0f;
@@ -1211,6 +1225,8 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
         right_lane_out_ = right_lane_out_prev_;
     }
 
+
+	debug_.detection_state = lane_detection_state_;
 
 	if(!visualization_) {
 		return;

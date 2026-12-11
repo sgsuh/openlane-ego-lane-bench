@@ -25,6 +25,7 @@ struct Options {
 	std::string intensity    = "rg";
 	std::string reference    = "center";
 	unsigned int seed        = 0;
+	bool        debug        = false;
 	fs::path    save_vis_dir;
 };
 
@@ -49,6 +50,7 @@ void printUsage(const char* program) {
 	          << "  --max-segments <n>    Limit the number of segments\n"
 	          << "  --intensity <bg|rg>   Intensity image channels: (B+G)/2 or (R+G)/2 (default: rg)\n"
 	          << "  --lane-reference <r>  Output curve position: inner (marking inner edge) or center (default: center)\n"
+	          << "  --debug               Add the lane quality decision state to each prediction line\n"
 	          << "  --visualize           Show debug window\n"
 	          << "  --save-vis <dir>      Save debug images\n";
 }
@@ -81,6 +83,8 @@ bool parseOptions(int argc, char** argv, Options& options) {
 			options.reference = next();
 		} else if(arg == "--seed") {
 			options.seed = static_cast<unsigned int>(std::stoul(next()));
+		} else if(arg == "--debug") {
+			options.debug = true;
 		} else if(arg == "--visualize") {
 			options.visualize = true;
 		} else if(arg == "--save-vis") {
@@ -196,6 +200,32 @@ nlohmann::json toJson(const egolane::LaneResult& result) {
 	return {{"left", left}, {"right", right}};
 }
 
+nlohmann::json toJson(const egolane::LaneQualityDebug& side) {
+	return {{"valid", side.valid_flag},
+	        {"invalid_reason", side.invalid_reason},
+	        {"solid_no_feature", side.solid_no_feature},
+	        {"num_lane_feature", side.num_lane_feature},
+	        {"num_inner_feature", side.num_inner_feature},
+	        {"num_detected_feature", side.num_detected_feature},
+	        {"num_inliers", side.num_inlier_points},
+	        {"inlier_ratio", side.inlier_ratio},
+	        {"view_range", side.view_range},
+	        {"prediction_error", side.prediction_error},
+	        {"raw_score", side.raw_score},
+	        {"score", side.score}};
+}
+
+nlohmann::json toJson(const egolane::LaneDebug& debug) {
+	return {{"speed_gate", debug.speed_gate},
+	        {"start_detection", debug.start_lane_detection},
+	        {"state", debug.detection_state},
+	        {"lane_change", debug.lane_change_flag},
+	        {"tar_seam", debug.tar_seam_area_flag},
+	        {"parallel", debug.parallel_flag},
+	        {"left", toJson(debug.left)},
+	        {"right", toJson(debug.right)}};
+}
+
 void runSegment(const Options& options, const std::string& segment) {
 	const fs::path label_dir = labelDirectory(options) / segment;
 	const fs::path image_dir = imageDirectory(options) / segment;
@@ -276,6 +306,10 @@ void runSegment(const Options& options, const std::string& segment) {
 		line["file_path"]     = options.split + "/" + segment + "/" + frame.timestamp + ".jpg";
 		line["vehicle_speed"] = frame.vehicle_speed;
 		line["yaw_rate"]      = frame.yaw_rate;
+
+		if(options.debug) {
+			line["debug"] = toJson(detector.getDebug());
+		}
 
 		output << line.dump() << "\n";
 

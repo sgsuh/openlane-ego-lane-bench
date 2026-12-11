@@ -54,6 +54,9 @@ build/openlane_ego_lane --seed 1
 
 # Output the tracked inner edge of the marking instead of the marking center
 build/openlane_ego_lane --lane-reference inner
+
+# Add the state behind the lane quality decision to each line (for analysis)
+build/openlane_ego_lane --debug
 ```
 
 Predictions are written to `output/<split>/<segment>.jsonl`, one line per frame.
@@ -68,6 +71,7 @@ Predictions are written to `output/<split>/<segment>.jsonl`, one line per frame.
 - `quality`: 0 (none) to 2 (reliable)
 - `type`: 0 none, 1 solid, 2 dashed; `color`: 0 white, 1 yellow, 2 blue; `dual`: 1 for a double marking; `marker_width`: measured marking width [m]
 - `vehicle_speed` (km/h) and `yaw_rate` (deg/s) are derived from the label `pose`
+- With `--debug`, a `debug` object records why a side is or is not reported: the speed gate (3 km/h), the feature histogram warm-up, feature counts per stage, the curve fit valid flag and `invalid_reason` (1 few points, 2 few inliers, 3 fewer than 5 inliers closer than 20 m, 4 no curve model, 5 curvature too large), the Kalman prediction error, and the quality score before (`raw_score`) and after smoothing (`score`)
 
 ## Evaluate
 ```bash

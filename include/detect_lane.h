@@ -44,6 +44,33 @@ struct LaneResult {
 	float right_marker_width_;
 };
 
+// Internal state behind the lane quality decision of one side, for analysis only
+struct LaneQualityDebug {
+	int   valid_flag;              // curve fitting valid flag (stale when the speed gate is closed)
+	int   invalid_reason;          // LaneCurveFitting::invalid_reason_
+	int   solid_no_feature;        // quality forced to 0: solid type and no selected feature
+	int   num_lane_feature;        // clustered edge features
+	int   num_inner_feature;       // inner lane candidates
+	int   num_detected_feature;    // features selected in the roi
+	int   num_inlier_points;       // curve fitting inliers
+	float inlier_ratio;
+	float view_range;              // fitted view range before it is cleared for quality 0
+	std::array<float, 4> prediction_error;
+	float raw_score;               // score of this frame before smoothing
+	float score;                   // smoothed score compared with the quality thresholds
+};
+
+struct LaneDebug {
+	int speed_gate;                // vehicle speed above the minimum (curve fitting runs)
+	int start_lane_detection;      // feature histogram warm-up finished
+	int detection_state;           // lane detection state at the end of the frame
+	int lane_change_flag;
+	int tar_seam_area_flag;
+	int parallel_flag;             // common curve model used
+	LaneQualityDebug left;
+	LaneQualityDebug right;
+};
+
 // Channels averaged into the intensity image used for edge detection
 enum class IntensityChannels {
 	kBlueGreen,  // (B + G) / 2
@@ -65,6 +92,8 @@ class LaneDetector {
 	void run(cv::Mat& color_image, float vehicle_speed, float yaw_rate);
 
 	LaneResult getResult() const;
+
+	const LaneDebug& getDebug() const { return debug_; }
 
 	void setVisualization(bool enable) { visualization_ = enable; }
 
@@ -131,6 +160,8 @@ class LaneDetector {
 	std::shared_ptr<TarSeamDetector>          tar_seam_detector_;
 
 	CurveParam curve_param_;
+
+	LaneDebug debug_{};
 
 	// Set first frame flag
 	int first_frame_flag_;

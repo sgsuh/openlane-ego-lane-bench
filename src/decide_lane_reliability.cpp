@@ -37,6 +37,8 @@ int LaneReliabilityDecision::decideLaneQuality(int lane_parallel_flag, int posit
 		}
 	}
 
+	last_raw_score_[position == 0 ? 0 : 1] = score;
+
 	if(position == 0) {
 		left_score_ = left_score_ * (1.0f - score_weight_) + score * score_weight_;
 		score       = left_score_;
@@ -44,6 +46,8 @@ int LaneReliabilityDecision::decideLaneQuality(int lane_parallel_flag, int posit
 		right_score_ = right_score_ * (1.0f - score_weight_) + score * score_weight_;
 		score        = right_score_;
 	}
+
+	last_score_[position == 0 ? 0 : 1] = score;
 
 	if(score >= min_score_quality_3_) {
 		lane_quality = 3;

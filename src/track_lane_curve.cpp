@@ -168,7 +168,7 @@ void LaneCurveTrack::correctKalmanFilter(KalmanFilter5x5& kalman_filter, std::ar
 }
 
 std::array<float, 4> LaneCurveTrack::trackLaneCurve(std::array<float, 4>& curve_param, int& initialization_flag, float vehicle_speed, float yaw_rate, float time_step, int lane_position, int equation_valid, int corrected_roi) {
-	std::array<float, 4> prediction_error;
+	std::array<float, 4> prediction_error{};
 
 	const float pi = M_PI;
 

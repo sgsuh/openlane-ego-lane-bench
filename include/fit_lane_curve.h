@@ -26,6 +26,10 @@ class LaneCurveFitting {
 
 	int lane_parallel_flag_;
 
+	// Why the last fit of each side (0: left, 1: right) is invalid, for analysis only
+	// 0: valid, 1: few points, 2: few inliers, 3: few inliers closer than 20 m, 4: no curve model, 5: curvature too large
+	int invalid_reason_[2] = {0, 0};
+
 	std::vector<float> left_x_;
 	std::vector<float> left_y_;
 	std::vector<float> right_x_;

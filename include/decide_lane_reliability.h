@@ -10,6 +10,10 @@ class LaneReliabilityDecision {
 
 	int decideLaneQuality(int lane_parallel_flag, int position, std::array<float, 4>& prediction_error, float view_range, int valid_flag, float inlier_ratio, int num_inlier_points);
 
+	// Score of the last decision per side (0: left, 1: right), for analysis only
+	float last_raw_score_[2] = {0.0f, 0.0f};
+	float last_score_[2]     = {0.0f, 0.0f};
+
 	float trackViewRange(float vehicle_speed, float view_range_measurement, float view_range_estimation);
 
    protected:

@@ -841,6 +841,9 @@ int LaneCurveFitting::fitLaneEquation(std::shared_ptr<CameraCalibration>& cam_ca
 	                   << 1)
 	                  | (num_left_point_ >= min_feature_point_for_curve_fitting_ && num_left_feature > 0);
 
+	invalid_reason_[0] = (lane_valid_flag & 0x01) ? 0 : 1;
+	invalid_reason_[1] = (lane_valid_flag & 0x02) ? 0 : 1;
+
 	// If no lane is valid, do not compute lane equation
 	if(lane_valid_flag == 0) {
 		return lane_valid_flag;
@@ -907,6 +910,15 @@ int LaneCurveFitting::fitLaneEquation(std::shared_ptr<CameraCalibration>& cam_ca
 	}
 
 	// Check the number of inliers. If the number of inliers is less than the threshold, clear valid flag not to compute the lane equation
+	for(int side = 0; side < 2; ++side) {
+		const int num_inlier = side == 0 ? num_left_inlier_ : num_right_inlier_;
+		const int near_valid = side == 0 ? left_valid : right_valid;
+
+		if(invalid_reason_[side] == 0) {
+			invalid_reason_[side] = num_inlier < min_feature_point_for_curve_fitting_ ? 2 : (near_valid ? 0 : 3);
+		}
+	}
+
 	lane_valid_flag = (((num_right_inlier_ >= min_feature_point_for_curve_fitting_) && right_valid) << 1 | ((num_left_inlier_ >= min_feature_point_for_curve_fitting_) && left_valid));
 
 	if(lane_valid_flag == 0) {
@@ -1023,6 +1035,7 @@ int LaneCurveFitting::fitLaneEquation(std::shared_ptr<CameraCalibration>& cam_ca
 		} else {
 			// Invalidate left curve
 			lane_valid_flag &= 0x02;
+			invalid_reason_[0] = 4;
 		}
 	}
 
@@ -1052,12 +1065,21 @@ int LaneCurveFitting::fitLaneEquation(std::shared_ptr<CameraCalibration>& cam_ca
 		} else {
 			// Invalidate right curve
 			lane_valid_flag &= 0x01;
+			invalid_reason_[1] = 4;
 		}
 	}
 
 	// If the radius of the curve is smaller than the threshold(50m), the fitting result is invalid
 	float left_curvature  = std::abs(curve_param.left_curve_[1]);
 	float right_curvature = std::abs(curve_param.right_curve_[1]);
+
+	if((lane_valid_flag & 0x01) && left_curvature > g_max_lane_curvature) {
+		invalid_reason_[0] = 5;
+	}
+
+	if((lane_valid_flag & 0x02) && right_curvature > g_max_lane_curvature) {
+		invalid_reason_[1] = 5;
+	}
 
 	if(left_curvature > g_max_lane_curvature && right_curvature > g_max_lane_curvature) {
 		lane_valid_flag = 0;
