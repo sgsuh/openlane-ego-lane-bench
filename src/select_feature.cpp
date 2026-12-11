@@ -1707,11 +1707,11 @@ void FeatureSelection::computeLaneVanishingPoint(LaneFeature& left_feature, Lane
 }
 
 void FeatureSelection::detectLaneMarkingCandidates(std::shared_ptr<CameraCalibration>& cam_calib, std::vector<LaneFeature>& left_lane_feature_in, std::vector<LaneFeature>& left_lane_feature_out1, std::vector<LaneFeature>& right_lane_feature_in, std::vector<LaneFeature>& right_lane_feature_out1, int& left_lane_marking_flag, int& right_lane_marking_flag, std::array<float, 4>& left_curve, std::array<float, 4>& right_curve, int road_marking_flag) {
-	int post_left_angle  = left_curve[2];
-	int post_left_offset = left_curve[3];
+	float post_left_angle  = left_curve[2];
+	float post_left_offset = left_curve[3];
 
-	int post_right_angle  = right_curve[2];
-	int post_right_offset = right_curve[3];
+	float post_right_angle  = right_curve[2];
+	float post_right_offset = right_curve[3];
 
 	int left_lane_feature_number  = left_lane_feature_in.size();
 	int right_lane_feature_number = right_lane_feature_in.size();
