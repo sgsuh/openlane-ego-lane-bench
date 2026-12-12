@@ -154,6 +154,11 @@ class LaneDetector {
 	const float min_new_lane_view_range_    = 12.0f;
 	const int   min_new_lane_inlier_points_ = 60;
 
+	// Minimum output view range of a lane reported with quality 2 or more [m]. Shorter lanes are reported
+	// with quality 1: the benchmark scores lanes from 10 m and needs 5 samples at 1 m spacing, so a lane
+	// ending before 14 m cannot match, and on the full validation split 45% of them have no ground truth.
+	const float min_reliable_view_range_ = 14.0f;
+
 	// Half width of the search window for a lost side, one lane width from the reliable opposite lane [m]
 	const float lost_lane_search_width_ = 1.0f;
 	const float time_step_                 = g_vehicle_dynamics_sample_time_step;

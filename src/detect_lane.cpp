@@ -203,8 +203,9 @@ LaneResult LaneDetector::getResult() const {
 	result.right_curve_      = right_lane_out_;
 	result.left_view_range_  = left_view_range_out_;
 	result.right_view_range_ = right_view_range_out_;
-	result.left_quality_     = left_lane_quality_;
-	result.right_quality_    = right_lane_quality_;
+	// A lane seen only a short way ahead is not reported as reliable; the tracking state is unchanged
+	result.left_quality_  = (left_lane_quality_ >= 2 && left_view_range_out_ < min_reliable_view_range_) ? 1 : left_lane_quality_;
+	result.right_quality_ = (right_lane_quality_ >= 2 && right_view_range_out_ < min_reliable_view_range_) ? 1 : right_lane_quality_;
 	result.left_type_        = left_lane_type_;
 	result.right_type_       = right_lane_type_;
 	result.left_color_       = left_lane_color_;
