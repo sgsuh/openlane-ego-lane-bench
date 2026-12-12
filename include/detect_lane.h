@@ -58,12 +58,17 @@ struct LaneQualityDebug {
 	std::array<float, 4> prediction_error;
 	float raw_score;               // score of this frame before smoothing
 	float score;                   // smoothed score compared with the quality thresholds
+	std::array<float, 4> track_curve;  // tracked curve (inner edge) after the kalman update
+	float track_roi_width;         // half width of the tracking roi [m]
+	int   roi_corrected;           // tracking roi corrected from the feature histogram in this frame
 };
 
 struct LaneDebug {
 	int speed_gate;                // vehicle speed above the minimum (curve fitting runs)
 	int start_lane_detection;      // feature histogram warm-up finished
 	int detection_state;           // lane detection state at the end of the frame
+	int detection_mode;            // lane pair detection (not tracking) ran in this frame
+	int redetected;                // bit 0 left, bit 1 right: lost side found next to the opposite lane
 	int lane_change_flag;
 	int tar_seam_area_flag;
 	int parallel_flag;             // common curve model used
@@ -114,6 +119,9 @@ class LaneDetector {
 
 	float computeOutputOffset(int dual_lane_flag) const;
 
+	// Search the lost side next to the reliable opposite lane, one lane width away (position: 0 left, 1 right)
+	void redetectLostLane(int position);
+
 	// Whether a lane whose tracking just started looks like an ego lane boundary (position: 0 left, 1 right)
 	bool isPlausibleNewLane(int position) const;
 
@@ -142,6 +150,9 @@ class LaneDetector {
 	const float min_new_lane_offset_        = 0.8f;
 	const float min_new_lane_view_range_    = 12.0f;
 	const int   min_new_lane_inlier_points_ = 60;
+
+	// Half width of the search window for a lost side, one lane width from the reliable opposite lane [m]
+	const float lost_lane_search_width_ = 1.0f;
 	const float time_step_                 = g_vehicle_dynamics_sample_time_step;
 	const float scale_factor_              = 2.0f;
 	const float dual_lane_draw_width_      = 0.2f;

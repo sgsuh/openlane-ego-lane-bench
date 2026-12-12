@@ -128,6 +128,35 @@ float LaneDetector::computeOutputOffset(int dual_lane_flag) const {
 	return nominal_marker_width_ / 2.0f;
 }
 
+void LaneDetector::redetectLostLane(int position) {
+	std::array<float, 4> predicted = position == 0 ? curve_param_.right_curve_ : curve_param_.left_curve_;
+	predicted[3] += position == 0 ? lane_width_ : -lane_width_;
+
+	auto& inner    = position == 0 ? left_inner_lane_feature_ : right_inner_lane_feature_;
+	auto& detected = position == 0 ? left_detected_lane_feature_ : right_detected_lane_feature_;
+
+	feature_selection_->selectLaneFeatureInROI(camera_calibration_, inner, predicted, detected, position, lost_lane_search_width_, 0, tar_seam_area_flag_);
+
+	if(detected.empty()) {
+		return;
+	}
+
+	// Restart tracking at the predicted position; the tracked feature points belong to the old position
+	if(position == 0) {
+		curve_param_.left_curve_       = predicted;
+		curve_param_.left_track_valid_ = 0;
+		left_track_init_flag_          = 0;
+		num_left_detected_feature_     = detected.size();
+	} else {
+		curve_param_.right_curve_       = predicted;
+		curve_param_.right_track_valid_ = 0;
+		right_track_init_flag_          = 0;
+		num_right_detected_feature_     = detected.size();
+	}
+
+	debug_.redetected |= 1 << position;
+}
+
 bool LaneDetector::isPlausibleNewLane(int position) const {
 	const auto lateral = [this](const std::array<float, 4>& c) {
 		const float x = new_lane_test_distance_;
@@ -845,6 +874,8 @@ void LaneDetector::drawLaneDetection(cv::Mat& image, int image_width, int image_
 }
 
 void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate) {
+	debug_.redetected = 0;
+
 	vehicle_speed_ = vehicle_speed;
 	yaw_rate_      = yaw_rate;
 
@@ -1027,6 +1058,15 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 		num_left_detected_feature_  = left_detected_lane_feature_.size();
 		num_right_detected_feature_ = right_detected_lane_feature_.size();
 
+		// A lost side is otherwise searched only around its own stale curve, which has usually drifted
+		if(lane_change_flag_ == 0) {
+			if(num_left_detected_feature_ == 0 && num_right_detected_feature_ > 0 && right_lane_quality_ >= 2) {
+				redetectLostLane(0);
+			} else if(num_right_detected_feature_ == 0 && num_left_detected_feature_ > 0 && left_lane_quality_ >= 2) {
+				redetectLostLane(1);
+			}
+		}
+
 		if(num_left_detected_feature_ == 0 && num_right_detected_feature_ == 0) {
 			lane_detection_state_ = 0;
 
@@ -1037,6 +1077,8 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 			no_lane_feature_count_ = 0;
 		}
 	}
+
+	debug_.detection_mode = lane_detection_state_ == 0 && start_lane_detection_;
 
 	// In this state, find lane pair in the roi
 	if(lane_detection_state_ == 0 && start_lane_detection_) {
@@ -1150,8 +1192,8 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 		debug_.tar_seam_area_flag   = tar_seam_area_flag_;
 		debug_.parallel_flag        = lane_curve_fitting_->lane_parallel_flag_;
 
-		debug_.left = {left_curve_valid_flag_, lane_curve_fitting_->invalid_reason_[0], left_solid_no_feature, num_left_lane_feature_, num_left_inner_lane_feature_, num_left_detected_feature_, num_left_inlier_points_, left_inlier_ratio_, left_view_range_, left_prediction_error_, left_solid_no_feature ? 0.0f : lane_reliability_decision_->last_raw_score_[0], left_solid_no_feature ? 0.0f : lane_reliability_decision_->last_score_[0]};
-		debug_.right = {right_curve_valid_flag_, lane_curve_fitting_->invalid_reason_[1], right_solid_no_feature, num_right_lane_feature_, num_right_inner_lane_feature_, num_right_detected_feature_, num_right_inlier_points_, right_inlier_ratio_, right_view_range_, right_prediction_error_, right_solid_no_feature ? 0.0f : lane_reliability_decision_->last_raw_score_[1], right_solid_no_feature ? 0.0f : lane_reliability_decision_->last_score_[1]};
+		debug_.left = {left_curve_valid_flag_, lane_curve_fitting_->invalid_reason_[0], left_solid_no_feature, num_left_lane_feature_, num_left_inner_lane_feature_, num_left_detected_feature_, num_left_inlier_points_, left_inlier_ratio_, left_view_range_, left_prediction_error_, left_solid_no_feature ? 0.0f : lane_reliability_decision_->last_raw_score_[0], left_solid_no_feature ? 0.0f : lane_reliability_decision_->last_score_[0], curve_param_.left_curve_, left_lane_track_roi_width_, corrected_position & 0x01};
+		debug_.right = {right_curve_valid_flag_, lane_curve_fitting_->invalid_reason_[1], right_solid_no_feature, num_right_lane_feature_, num_right_inner_lane_feature_, num_right_detected_feature_, num_right_inlier_points_, right_inlier_ratio_, right_view_range_, right_prediction_error_, right_solid_no_feature ? 0.0f : lane_reliability_decision_->last_raw_score_[1], right_solid_no_feature ? 0.0f : lane_reliability_decision_->last_score_[1], curve_param_.right_curve_, right_lane_track_roi_width_, (corrected_position >> 1) & 0x01};
 	}
 
 	// If the reliability of the detected lane is 0, set the view range to 0

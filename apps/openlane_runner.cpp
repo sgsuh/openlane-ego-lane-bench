@@ -212,13 +212,18 @@ nlohmann::json toJson(const egolane::LaneQualityDebug& side) {
 	        {"view_range", side.view_range},
 	        {"prediction_error", side.prediction_error},
 	        {"raw_score", side.raw_score},
-	        {"score", side.score}};
+	        {"score", side.score},
+	        {"track_curve", side.track_curve},
+	        {"track_roi_width", side.track_roi_width},
+	        {"roi_corrected", side.roi_corrected}};
 }
 
 nlohmann::json toJson(const egolane::LaneDebug& debug) {
 	return {{"speed_gate", debug.speed_gate},
 	        {"start_detection", debug.start_lane_detection},
 	        {"state", debug.detection_state},
+	        {"detection_mode", debug.detection_mode},
+	        {"redetected", debug.redetected},
 	        {"lane_change", debug.lane_change_flag},
 	        {"tar_seam", debug.tar_seam_area_flag},
 	        {"parallel", debug.parallel_flag},
