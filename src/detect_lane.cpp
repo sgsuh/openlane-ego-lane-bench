@@ -157,6 +157,86 @@ void LaneDetector::redetectLostLane(int position) {
 	debug_.redetected |= 1 << position;
 }
 
+void LaneDetector::moveToInnerLine(int position) {
+	// A double marking has its own inner line
+	if((position == 0 ? left_dual_lane_flag_ : right_dual_lane_flag_) != 0) {
+		inner_line_count_[position == 0 ? 0 : 1] = 0;
+		return;
+	}
+
+	auto& curve = position == 0 ? curve_param_.left_curve_ : curve_param_.right_curve_;
+	auto& inner = position == 0 ? left_inner_lane_feature_ : right_inner_lane_feature_;
+
+	// Inward is toward the vehicle: -y for the left lane, +y for the right lane
+	const float inward = position == 0 ? -1.0f : 1.0f;
+
+	std::array<float, 4> search = curve;
+	search[3] += inward * inner_line_search_offset_;
+
+	std::vector<LaneFeature> found;
+	feature_selection_->selectLaneFeatureInROI(camera_calibration_, inner, search, found, position, inner_line_search_width_, 0, tar_seam_area_flag_);
+
+	// Lateral offset of the found features from the tracked curve, weighted by length
+	float sum_offset = 0.0f;
+	float sum_length = 0.0f;
+
+	for(const auto& feature : found) {
+		float x1, y1, x2, y2;
+		camera_calibration_->convertImage2World(static_cast<float>(feature.start_point_x_), static_cast<float>(feature.start_point_y_), x1, y1);
+		camera_calibration_->convertImage2World(static_cast<float>(feature.end_point_x_), static_cast<float>(feature.end_point_y_), x2, y2);
+
+		const float length = std::hypot(x2 - x1, y2 - y1);
+		const float offset = ((y1 - ((curve[0] * x1 + curve[1]) * x1 + curve[2]) * x1 - curve[3]) + (y2 - ((curve[0] * x2 + curve[1]) * x2 + curve[2]) * x2 - curve[3])) / 2.0f;
+
+		sum_offset += offset * length;
+		sum_length += length;
+	}
+
+	const int k = position == 0 ? 0 : 1;
+
+	if(sum_length < min_inner_line_length_) {
+		inner_line_count_[k] = 0;
+		return;
+	}
+
+	const float offset = sum_offset / sum_length;
+
+	inner_line_count_[k]  = (inner_line_count_[k] > 0 && std::abs(offset - inner_line_offset_[k]) < max_inner_line_offset_change_) ? inner_line_count_[k] + 1 : 1;
+	inner_line_offset_[k] = offset;
+
+	if(inner_line_count_[k] < min_inner_line_frames_) {
+		return;
+	}
+
+	inner_line_count_[k] = 0;
+
+	std::array<float, 4> moved = curve;
+	moved[3] += offset;
+
+	auto& detected = position == 0 ? left_detected_lane_feature_ : right_detected_lane_feature_;
+	std::vector<LaneFeature> selected;
+	feature_selection_->selectLaneFeatureInROI(camera_calibration_, inner, moved, selected, position, inner_line_track_width_, 0, tar_seam_area_flag_);
+
+	if(selected.empty()) {
+		return;
+	}
+
+	detected = selected;
+	curve    = moved;
+
+	if(position == 0) {
+		curve_param_.left_track_valid_ = 0;
+		left_track_init_flag_          = 0;
+		num_left_detected_feature_     = detected.size();
+	} else {
+		curve_param_.right_track_valid_ = 0;
+		right_track_init_flag_          = 0;
+		num_right_detected_feature_     = detected.size();
+	}
+
+	debug_.moved_inward |= 1 << position;
+}
+
 bool LaneDetector::isPlausibleNewLane(int position) const {
 	const auto lateral = [this](const std::array<float, 4>& c) {
 		const float x = new_lane_test_distance_;
@@ -875,7 +955,8 @@ void LaneDetector::drawLaneDetection(cv::Mat& image, int image_width, int image_
 }
 
 void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate) {
-	debug_.redetected = 0;
+	debug_.redetected   = 0;
+	debug_.moved_inward = 0;
 
 	vehicle_speed_ = vehicle_speed;
 	yaw_rate_      = yaw_rate;
@@ -1065,6 +1146,23 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 				redetectLostLane(0);
 			} else if(num_right_detected_feature_ == 0 && num_left_detected_feature_ > 0 && left_lane_quality_ >= 2) {
 				redetectLostLane(1);
+			}
+		}
+
+		// Two parallel lines (e.g. a bike or parking lane line next to the lane line) can make the track lock on the
+		// outer one. When the lane looks too wide, move a side to a parallel line found inside it.
+		if(lane_change_flag_ == 0 && left_lane_quality_ >= 2 && right_lane_quality_ >= 2) {
+			const float x     = new_lane_test_distance_;
+			const auto& l     = curve_param_.left_curve_;
+			const auto& r     = curve_param_.right_curve_;
+			const float width = (((l[0] * x + l[1]) * x + l[2]) * x + l[3]) - (((r[0] * x + r[1]) * x + r[2]) * x + r[3]);
+
+			if(width > max_lane_width_without_inner_check_) {
+				moveToInnerLine(0);
+				moveToInnerLine(1);
+			} else {
+				inner_line_count_[0] = 0;
+				inner_line_count_[1] = 0;
 			}
 		}
 

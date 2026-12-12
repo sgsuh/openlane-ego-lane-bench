@@ -69,6 +69,7 @@ struct LaneDebug {
 	int detection_state;           // lane detection state at the end of the frame
 	int detection_mode;            // lane pair detection (not tracking) ran in this frame
 	int redetected;                // bit 0 left, bit 1 right: lost side found next to the opposite lane
+	int moved_inward;              // bit 0 left, bit 1 right: track moved to a parallel line inside a too wide lane
 	std::array<float, 4> detection_roi[2];  // initial curves searched in detection mode (left, right)
 	// Inner lane candidates in detection mode: start x, start y, end x, end y [m], length [pixels]
 	std::vector<std::array<float, 5>> candidates[2];
@@ -125,6 +126,12 @@ class LaneDetector {
 	// Search the lost side next to the reliable opposite lane, one lane width away (position: 0 left, 1 right)
 	void redetectLostLane(int position);
 
+	// In a too wide lane, move the track of a side to a parallel line found inside it (position: 0 left, 1 right)
+	void moveToInnerLine(int position);
+
+	int   inner_line_count_[2]  = {0, 0};
+	float inner_line_offset_[2] = {0.0f, 0.0f};
+
 	// Whether a lane whose tracking just started looks like an ego lane boundary (position: 0 left, 1 right)
 	bool isPlausibleNewLane(int position) const;
 
@@ -158,6 +165,17 @@ class LaneDetector {
 	// with quality 1: the benchmark scores lanes from 10 m and needs 5 samples at 1 m spacing, so a lane
 	// ending before 14 m cannot match, and on the full validation split 45% of them have no ground truth.
 	const float min_reliable_view_range_ = 14.0f;
+
+	// Inner line check: lane width at 12 m above which each side looks for a parallel line inside it, the search
+	// window (center offset and half width) inside the tracked curve, the minimum length of the found features,
+	// the frames it has to persist at a stable offset, and the tracking roi half width at the new position [m]
+	const float max_lane_width_without_inner_check_ = 3.8f;
+	const float inner_line_search_offset_           = 0.8f;
+	const float inner_line_search_width_            = 0.45f;
+	const float min_inner_line_length_              = 5.0f;
+	const int   min_inner_line_frames_              = 3;
+	const float max_inner_line_offset_change_       = 0.2f;
+	const float inner_line_track_width_             = 0.3f;
 
 	// Half width of the search window for a lost side, one lane width from the reliable opposite lane [m]
 	const float lost_lane_search_width_ = 1.0f;
