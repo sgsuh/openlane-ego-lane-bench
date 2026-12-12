@@ -32,7 +32,8 @@ class FeatureExtractor {
 
 	const int num_edge_detection_sub_region_ = 4;
 	// const int min_edge_intensity_ = 50;
-	const int min_edge_intensity_   = 150;
+	// const int min_edge_intensity_   = 150;
+	const int min_edge_intensity_   = 75;
 	const int edge_type_none_       = 0;
 	const int edge_type_positive_   = 10;
 	const int edge_type_negative_   = -10;

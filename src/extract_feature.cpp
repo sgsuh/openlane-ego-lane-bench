@@ -129,7 +129,7 @@ std::vector<int> FeatureExtractor::detectPosNegEdge(std::shared_ptr<CameraCalibr
 	// Compute the angle of each sub region
 	for(int i = 0; i < num_edge_detection_sub_region_; ++i) {
 		theta_left_[i]  = std::atan2(left_v_[i] - left_v_[i + 1], left_u_[i + 1] - left_u_[i]);
-		theta_right_[i] = std::atan2(right_v_[i] - right_v_[i + 1], right_v_[i + 1] - right_v_[i]);
+		theta_right_[i] = std::atan2(right_v_[i] - right_v_[i + 1], right_u_[i + 1] - right_u_[i]);
 	}
 
 	// For each subregion, compute the steerable filter
