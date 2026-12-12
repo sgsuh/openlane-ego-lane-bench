@@ -114,6 +114,9 @@ class LaneDetector {
 
 	float computeOutputOffset(int dual_lane_flag) const;
 
+	// Whether a lane whose tracking just started looks like an ego lane boundary (position: 0 left, 1 right)
+	bool isPlausibleNewLane(int position) const;
+
 	float computeClosestVisibleDistance();
 	void drawLaneSelection(cv::Mat& image, int image_width, int image_height);
 
@@ -132,6 +135,13 @@ class LaneDetector {
     // const float roi_closest_distance_world = 0.1f;
 	const float lane_change_offset_        = 0.5f;
 	const float min_speed_lane_detection_  = 3.0f;
+
+	// A newly tracked lane is reported without waiting for the quality score to build up only if
+	// it is not under the vehicle, is seen far enough, has enough inliers and leaves a valid lane width
+	const float new_lane_test_distance_     = 12.0f;
+	const float min_new_lane_offset_        = 0.8f;
+	const float min_new_lane_view_range_    = 12.0f;
+	const int   min_new_lane_inlier_points_ = 60;
 	const float time_step_                 = g_vehicle_dynamics_sample_time_step;
 	const float scale_factor_              = 2.0f;
 	const float dual_lane_draw_width_      = 0.2f;

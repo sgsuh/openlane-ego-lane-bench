@@ -16,6 +16,9 @@ class LaneCurveTrack {
 
 	std::array<float, 4> trackLaneCurve(std::array<float, 4>& curve_param, int& initialization_flag, float vehicle_speed, float yaw_rate, float time_step, int lane_position, int equation_valid, int corrected_roi);
 
+	// 1 if the kalman filter of the side (0: left, 1: right) was (re)initialized in the last call
+	int initialized_[2] = {0, 0};
+
    protected:
 	void initializeKalmanFilter(KalmanFilter5x5& kalman_filter, std::array<float, 4>& curve, float yaw, float v);
 	void updateStateTransitionMatrix(KalmanFilter5x5& kalman_filter, float v, float yaw);

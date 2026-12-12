@@ -128,6 +128,32 @@ float LaneDetector::computeOutputOffset(int dual_lane_flag) const {
 	return nominal_marker_width_ / 2.0f;
 }
 
+bool LaneDetector::isPlausibleNewLane(int position) const {
+	const auto lateral = [this](const std::array<float, 4>& c) {
+		const float x = new_lane_test_distance_;
+		return ((c[0] * x + c[1]) * x + c[2]) * x + c[3];
+	};
+
+	const float left_y  = lateral(curve_param_.left_curve_);
+	const float right_y = lateral(curve_param_.right_curve_);
+
+	const float offset      = position == 0 ? left_y : -right_y;
+	const float view_range  = position == 0 ? left_view_range_ : right_view_range_;
+	const int   num_inliers = position == 0 ? num_left_inlier_points_ : num_right_inlier_points_;
+	const int   other_valid = position == 0 ? (right_curve_valid_flag_ && right_lane_quality_ >= 2) : (left_curve_valid_flag_ && left_lane_quality_ >= 2);
+
+	if(offset < min_new_lane_offset_ || view_range < min_new_lane_view_range_ || num_inliers < min_new_lane_inlier_points_) {
+		return false;
+	}
+
+	// The opposite lane is reliable: the lane width has to be valid
+	if(other_valid && left_y - right_y < g_min_lane_width) {
+		return false;
+	}
+
+	return true;
+}
+
 float LaneDetector::computeClosestVisibleDistance() {
 	float x;
 	float y;
@@ -1070,6 +1096,16 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 		left_prediction_error_ = lane_curve_track_->trackLaneCurve(curve_param_.left_curve_, left_track_init_flag_, vehicle_speed_, yaw_rate_, time_step_, 0, left_curve_valid_flag_ | (lane_change_flag_ == 1), corrected_position & 0x01);
 
 		right_prediction_error_ = lane_curve_track_->trackLaneCurve(curve_param_.right_curve_, right_track_init_flag_, vehicle_speed_, yaw_rate_, time_step_, 1, right_curve_valid_flag_ | (lane_change_flag_ == 2), corrected_position & 0x02);
+
+		// The kalman filter reports the maximum prediction error when it starts tracking, which keeps a new lane
+		// unreliable for several frames. Skip this delay for a new lane at a plausible ego lane position.
+		if(lane_curve_track_->initialized_[0] && isPlausibleNewLane(0)) {
+			left_prediction_error_.fill(0.0f);
+		}
+
+		if(lane_curve_track_->initialized_[1] && isPlausibleNewLane(1)) {
+			right_prediction_error_.fill(0.0f);
+		}
 
 		// If failed to detect both lane
 		if(right_curve_valid_flag_ == 0 && left_curve_valid_flag_ == 0) {

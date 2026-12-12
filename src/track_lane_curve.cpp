@@ -198,8 +198,12 @@ std::array<float, 4> LaneCurveTrack::trackLaneCurve(std::array<float, 4>& curve_
 		max_prediction_error = max_tracking_mahalanobis_distance_sharp_curve_;
 	}
 
+	initialized_[lane_position == 0 ? 0 : 1] = 0;
+
 	// If kalman filter is not initialized
 	if((initialization_flag == 0 || corrected_roi != 0) && equation_valid == 1) {
+		initialized_[lane_position == 0 ? 0 : 1] = 1;
+
 		if(lane_position == 0) {
 			initializeKalmanFilter(kalman_filter_left_, curve_param, vehicle_phi * M_PI / 180.0f, vehicle_unit_speed);
 		} else {
