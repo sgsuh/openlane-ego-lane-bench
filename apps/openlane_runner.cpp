@@ -224,6 +224,8 @@ nlohmann::json toJson(const egolane::LaneDebug& debug) {
 	        {"state", debug.detection_state},
 	        {"detection_mode", debug.detection_mode},
 	        {"redetected", debug.redetected},
+	        {"detection_roi", {debug.detection_roi[0], debug.detection_roi[1]}},
+	        {"candidates", {debug.candidates[0], debug.candidates[1]}},
 	        {"lane_change", debug.lane_change_flag},
 	        {"tar_seam", debug.tar_seam_area_flag},
 	        {"parallel", debug.parallel_flag},

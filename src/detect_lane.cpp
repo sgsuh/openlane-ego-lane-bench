@@ -1079,12 +1079,27 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 	}
 
 	debug_.detection_mode = lane_detection_state_ == 0 && start_lane_detection_;
+	debug_.candidates[0].clear();
+	debug_.candidates[1].clear();
 
 	// In this state, find lane pair in the roi
 	if(lane_detection_state_ == 0 && start_lane_detection_) {
 		// Detect lane features
 		if(lane_change_flag_ == 0) {
 			feature_selection_->initLaneTrackROI(curve_param_.left_curve_, curve_param_.right_curve_, 3);
+		}
+
+		debug_.detection_roi[0] = curve_param_.left_curve_;
+		debug_.detection_roi[1] = curve_param_.right_curve_;
+
+		for(int side = 0; side < 2; ++side) {
+			for(const auto& feature : side == 0 ? left_inner_lane_feature_ : right_inner_lane_feature_) {
+				std::array<float, 5> c;
+				camera_calibration_->convertImage2World(static_cast<float>(feature.start_point_x_), static_cast<float>(feature.start_point_y_), c[0], c[1]);
+				camera_calibration_->convertImage2World(static_cast<float>(feature.end_point_x_), static_cast<float>(feature.end_point_y_), c[2], c[3]);
+				c[4] = static_cast<float>(feature.length_line_);
+				debug_.candidates[side].push_back(c);
+			}
 		}
 
 		feature_selection_->detectLaneMarkingCandidates(camera_calibration_, left_inner_lane_feature_, left_detected_lane_feature_, right_inner_lane_feature_, right_detected_lane_feature_, left_lane_mark_flg_, right_lane_mark_flg_, curve_param_.left_curve_, curve_param_.right_curve_, road_marking_flag_);

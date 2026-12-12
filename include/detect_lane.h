@@ -69,6 +69,9 @@ struct LaneDebug {
 	int detection_state;           // lane detection state at the end of the frame
 	int detection_mode;            // lane pair detection (not tracking) ran in this frame
 	int redetected;                // bit 0 left, bit 1 right: lost side found next to the opposite lane
+	std::array<float, 4> detection_roi[2];  // initial curves searched in detection mode (left, right)
+	// Inner lane candidates in detection mode: start x, start y, end x, end y [m], length [pixels]
+	std::vector<std::array<float, 5>> candidates[2];
 	int lane_change_flag;
 	int tar_seam_area_flag;
 	int parallel_flag;             // common curve model used
