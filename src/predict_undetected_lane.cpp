@@ -126,10 +126,9 @@ void UndetectedLanePrediction::prepareLanePrediction(int left_lane_quality, int 
 }
 
 int UndetectedLanePrediction::predictOppositeLane(std::array<float, 4>& left_curve, std::array<float, 4>& right_curve, float lane_width, float left_view_range, float right_view_range, int left_mark_type, int right_mark_type, float left_mark_width, float right_mark_width, int left_quality, int right_quality, float vehicle_speed, float& left_view_range_out, float& right_view_range_out, std::array<float, 4>& left_curve_out, std::array<float, 4>& right_curve_out) {
-	static int initialized          = 0;
-	int        lane_prediction_flag = 0;
+	int lane_prediction_flag = 0;
 
-	if(initialized) {
+	if(initialized_) {
 		prepareLanePrediction(left_quality, right_quality, left_view_range, right_view_range, left_curve, right_curve, lane_width, left_mark_type, right_mark_type, left_mark_width, right_mark_width, vehicle_speed);
 
 		if(draw_left_virtual_lane_ && !draw_right_virtual_lane_ && std::abs(right_curve[1]) < lane_curvature_th_) {
@@ -188,7 +187,7 @@ int UndetectedLanePrediction::predictOppositeLane(std::array<float, 4>& left_cur
 	}
 
 	// Update parameters
-	initialized                  = 1;
+	initialized_                 = 1;
 	left_quality_filtered_prev_  = left_quality_filtered_;
 	right_quality_filtered_prev_ = right_quality_filtered_;
 	left_mark_type_previous_     = left_mark_type;

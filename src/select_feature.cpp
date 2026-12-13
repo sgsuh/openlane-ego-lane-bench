@@ -1154,8 +1154,8 @@ int FeatureSelection::correctTrackROI(std::array<float, 4>& left_curve, std::arr
 				left_curve[2] = 0.0f;
 
 				right_curve[0] = 0.0f;
-				right_curve[0] = 0.0f;
-				right_curve[0] = 0.0f;
+				right_curve[1] = 0.0f;
+				right_curve[2] = 0.0f;
 			}
 		} else {
 			corrected_position = 0;

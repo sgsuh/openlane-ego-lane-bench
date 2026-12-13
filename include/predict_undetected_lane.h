@@ -48,5 +48,8 @@ class UndetectedLanePrediction {
 	int duration_right_mark_type_;
 
 	float lane_width_avg_;
+
+	// Set after the first call of predictOppositeLane
+	int initialized_ = 0;
 };
 }  // namespace egolane

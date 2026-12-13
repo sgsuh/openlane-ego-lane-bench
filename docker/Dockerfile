@@ -21,6 +21,8 @@ RUN apt-get update \
 		nlohmann-json3-dev \
 		python3 \
 		python3-numpy \
+		python3-opencv \
+		valgrind \
 	&& rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --gid ${USER_GID} ${USER_NAME} \

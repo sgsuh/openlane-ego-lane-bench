@@ -369,28 +369,29 @@ void LaneDetector::checkLDValidity() {
 		cnt_right_failure_ = 0;
 	}
 
-	if(cnt_left_failure_ > 5) {
-		curve_param_.left_curve_[0] = 0.0f;
-		curve_param_.left_curve_[1] = 0.0f;
-		curve_param_.left_curve_[2] = curve_param_.right_curve_[2];
-		curve_param_.left_curve_[3] = curve_param_.right_curve_[3] + g_default_lane_width;
-	} else if(cnt_left_failure_ > 10) {
+	// The longer failure is tested first: after the shorter one, it could never be reached
+	if(cnt_left_failure_ > 10) {
 		curve_param_.left_curve_[0] = 0.0f;
 		curve_param_.left_curve_[1] = 0.0f;
 		curve_param_.left_curve_[2] = 0.0f;
 		curve_param_.left_curve_[3] = g_default_lane_width / 2.0f;
+	} else if(cnt_left_failure_ > 5) {
+		curve_param_.left_curve_[0] = 0.0f;
+		curve_param_.left_curve_[1] = 0.0f;
+		curve_param_.left_curve_[2] = curve_param_.right_curve_[2];
+		curve_param_.left_curve_[3] = curve_param_.right_curve_[3] + g_default_lane_width;
 	}
 
-	if(cnt_right_failure_ > 5) {
-		curve_param_.right_curve_[0] = 0.0f;
-		curve_param_.right_curve_[1] = 0.0f;
-		curve_param_.right_curve_[2] = curve_param_.left_curve_[2];
-		curve_param_.right_curve_[3] = curve_param_.left_curve_[3] - g_default_lane_width;
-	} else if(cnt_right_failure_ > 10) {
+	if(cnt_right_failure_ > 10) {
 		curve_param_.right_curve_[0] = 0.0f;
 		curve_param_.right_curve_[1] = 0.0f;
 		curve_param_.right_curve_[2] = 0.0f;
 		curve_param_.right_curve_[3] = -(g_default_lane_width / 2.0f);
+	} else if(cnt_right_failure_ > 5) {
+		curve_param_.right_curve_[0] = 0.0f;
+		curve_param_.right_curve_[1] = 0.0f;
+		curve_param_.right_curve_[2] = curve_param_.left_curve_[2];
+		curve_param_.right_curve_[3] = curve_param_.left_curve_[3] - g_default_lane_width;
 	}
 }
 

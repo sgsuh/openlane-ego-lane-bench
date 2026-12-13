@@ -346,9 +346,6 @@ int CameraCalibration::isAvailabilityCurrentLane(int lane_quality, float view_ra
 }
 
 void CameraCalibration::calculateVanishingDataLane(CurveParam& curve_param, int is_available_lane_left, int is_available_lane_right) {
-	static int num_cons_lane_loss_both  = 0;
-	static int num_cons_lane_loss_left  = 0;
-	static int num_cons_lane_loss_right = 0;
 
 	// Calculate if both lane is available
 	if(is_available_lane_left == 1 && is_available_lane_right == 1) {
@@ -369,11 +366,11 @@ void CameraCalibration::calculateVanishingDataLane(CurveParam& curve_param, int 
 		sum_both_lane_van_v_ += both_lane_van_v;
 		sum_square_both_lane_van_v_ += both_lane_van_v * both_lane_van_v;
 
-		num_cons_lane_loss_both = 0;
+		num_cons_lane_loss_both_ = 0;
 	} else {
-		num_cons_lane_loss_both = std::min(num_cons_lane_loss_both++, 255);
+		num_cons_lane_loss_both_ = std::min(num_cons_lane_loss_both_ + 1, 255);
 
-		if(num_cons_lane_loss_both > static_cast<int>(thres_num_cons_laneloss_)) {
+		if(num_cons_lane_loss_both_ > static_cast<int>(thres_num_cons_laneloss_)) {
 			num_both_lane_van_uv_       = 0;
 			sum_both_lane_van_u_        = 0.0f;
 			sum_square_both_lane_van_u_ = 0.0f;
@@ -394,11 +391,11 @@ void CameraCalibration::calculateVanishingDataLane(CurveParam& curve_param, int 
 		sum_left_van_v_ += left_van_v;
 		sum_square_left_van_v_ += left_van_v * left_van_v;
 
-		num_cons_lane_loss_left = 0;
+		num_cons_lane_loss_left_ = 0;
 	} else {
-		num_cons_lane_loss_left = std::min(num_cons_lane_loss_left++, 255);
+		num_cons_lane_loss_left_ = std::min(num_cons_lane_loss_left_ + 1, 255);
 
-		if(num_cons_lane_loss_left > static_cast<int>(thres_num_cons_laneloss_)) {
+		if(num_cons_lane_loss_left_ > static_cast<int>(thres_num_cons_laneloss_)) {
 			num_left_van_v_        = 0;
 			sum_left_van_v_        = 0.0f;
 			sum_square_left_van_v_ = 0.0f;
@@ -417,11 +414,11 @@ void CameraCalibration::calculateVanishingDataLane(CurveParam& curve_param, int 
 		sum_right_van_v_ += right_van_v;
 		sum_square_right_van_v_ += right_van_v * right_van_v;
 
-		num_cons_lane_loss_right = 0;
+		num_cons_lane_loss_right_ = 0;
 	} else {
-		num_cons_lane_loss_right = std::min(num_cons_lane_loss_right++, 255);
+		num_cons_lane_loss_right_ = std::min(num_cons_lane_loss_right_ + 1, 255);
 
-		if(num_cons_lane_loss_right > static_cast<int>(thres_num_cons_laneloss_)) {
+		if(num_cons_lane_loss_right_ > static_cast<int>(thres_num_cons_laneloss_)) {
 			num_right_van_v_        = 0;
 			sum_right_van_v_        = 0.0f;
 			sum_square_right_van_v_ = 0.0f;

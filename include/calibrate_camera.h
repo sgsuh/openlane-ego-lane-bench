@@ -143,5 +143,10 @@ class CameraCalibration {
 	Eigen::Matrix3f rotation_matrix_;
 
 	Eigen::MatrixXf translation_matrix_;
+
+	// Consecutive frames without a usable lane (both, left, right)
+	int num_cons_lane_loss_both_  = 0;
+	int num_cons_lane_loss_left_  = 0;
+	int num_cons_lane_loss_right_ = 0;
 };
 }  // namespace egolane
