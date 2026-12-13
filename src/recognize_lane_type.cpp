@@ -4,14 +4,7 @@
 
 namespace egolane {
 LaneTypeRecognizer::LaneTypeRecognizer() {
-	left_dotted_lane_hysteresis_  = 0;
-	right_dotted_lane_hysteresis_ = 0;
-
-	left_dotted_lane_count_  = 0;
-	right_dotted_lane_count_ = 0;
-
-	tracked_lane_type_left_  = lane_type_solid_;
-	tracked_lane_type_right_ = lane_type_solid_;
+	tracked_lane_type_ = {lane_type_solid_, lane_type_solid_};
 }
 
 LaneTypeRecognizer::~LaneTypeRecognizer() {
@@ -90,72 +83,39 @@ int LaneTypeRecognizer::recognizeLaneType(std::shared_ptr<CameraCalibration>& ca
 }
 
 int LaneTypeRecognizer::trackLaneType(int lane_type, int lane_pos) {
-	int tracked_lane_type = 0;
+	auto& history = type_history_[lane_pos];
+	int&  tracked = tracked_lane_type_[lane_pos];
 
-	// If left lane
-	if(lane_pos == 0) {
-		if(left_dotted_lane_hysteresis_ == 0 && lane_type == lane_type_dotted_) {
-			left_dotted_lane_count_++;
-		} else if(left_dotted_lane_hysteresis_ == 1 && lane_type == lane_type_solid_) {
-			left_dotted_lane_count_--;
+	// Majority of the types recognized in the last frames; frames without features do not vote
+	if(lane_type != lane_type_none_) {
+		history.push_back(lane_type);
+
+		if(static_cast<int>(history.size()) > g_num_frame_to_track_lane_type) {
+			history.pop_front();
 		}
-
-		// If solid lane
-		if(left_dotted_lane_hysteresis_ == 0) {
-			if(left_dotted_lane_count_ > g_num_frame_to_track_lane_type) {
-				left_dotted_lane_count_ = g_num_frame_to_track_lane_type;
-
-				// Set dotted lane flag
-				left_dotted_lane_hysteresis_ = 1;
-				tracked_lane_type_left_      = lane_type_dotted_;
-			}
-
-			// If the current lane type is dotted
-		} else {
-			if(left_dotted_lane_count_ < 0) {
-				left_dotted_lane_count_ = 0;
-
-				// Clear dotted lane flag
-				left_dotted_lane_hysteresis_ = 0;
-
-				tracked_lane_type_left_ = lane_type_solid_;
-			}
-		}
-
-		tracked_lane_type = tracked_lane_type_left_;
-
-		// If right lane
-	} else if(lane_pos == 1) {
-		if(right_dotted_lane_hysteresis_ == 0 && lane_type == lane_type_dotted_) {
-			right_dotted_lane_count_++;
-		} else if(right_dotted_lane_hysteresis_ == 1 && lane_type == lane_type_solid_) {
-			right_dotted_lane_count_--;
-		}
-
-		// If solid lane
-		if(right_dotted_lane_hysteresis_ == 0) {
-			if(right_dotted_lane_count_ > g_num_frame_to_track_lane_type) {
-				right_dotted_lane_count_ = g_num_frame_to_track_lane_type;
-
-				// Set dotted lane flag
-				right_dotted_lane_hysteresis_ = 1;
-				tracked_lane_type_right_      = lane_type_dotted_;
-			}
-
-			// If the current lane type is dotted
-		} else {
-			if(right_dotted_lane_count_ < 0) {
-				right_dotted_lane_count_ = 0;
-
-				// Clear dotted lane flag
-				right_dotted_lane_hysteresis_ = 0;
-				tracked_lane_type_right_      = lane_type_solid_;
-			}
-		}
-
-		tracked_lane_type = tracked_lane_type_right_;
 	}
 
-	return tracked_lane_type;
+	const int num_dotted = std::count(history.begin(), history.end(), lane_type_dotted_);
+	const int num_solid  = static_cast<int>(history.size()) - num_dotted;
+
+	// A tie keeps the current type
+	if(num_dotted > num_solid) {
+		tracked = lane_type_dotted_;
+	} else if(num_solid > num_dotted) {
+		tracked = lane_type_solid_;
+	}
+
+	return tracked;
+}
+
+void LaneTypeRecognizer::resetLaneType(int lane_pos) {
+	type_history_[lane_pos].clear();
+	tracked_lane_type_[lane_pos] = lane_type_solid_;
+}
+
+void LaneTypeRecognizer::moveLaneType(int from_pos, int to_pos) {
+	type_history_[to_pos]      = type_history_[from_pos];
+	tracked_lane_type_[to_pos] = tracked_lane_type_[from_pos];
+	resetLaneType(from_pos);
 }
 }  // namespace egolane

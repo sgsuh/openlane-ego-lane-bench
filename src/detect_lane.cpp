@@ -1272,6 +1272,21 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 	/********************
         Lane type recognition
         *********************/
+	// The type history follows the tracked line: it moves with a lane change and restarts with a new track
+	if(lane_change_flag_ == 1) {
+		lane_type_recognizer_->moveLaneType(0, 1);
+	} else if(lane_change_flag_ == 2) {
+		lane_type_recognizer_->moveLaneType(1, 0);
+	} else if(vehicle_speed_ > min_speed_lane_detection_) {
+		if(lane_curve_track_->initialized_[0]) {
+			lane_type_recognizer_->resetLaneType(0);
+		}
+
+		if(lane_curve_track_->initialized_[1]) {
+			lane_type_recognizer_->resetLaneType(1);
+		}
+	}
+
 	int left_lane_type = lane_type_recognizer_->recognizeLaneType(camera_calibration_, left_detected_lane_feature_, curve_param_.left_curve_);
 
 	left_lane_type_ = lane_type_recognizer_->trackLaneType(left_lane_type, 0);
