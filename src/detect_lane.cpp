@@ -282,6 +282,16 @@ void LaneDetector::setLineFallback(float max_residual) {
 	lane_curve_fitting_->setLineFallback(max_residual);
 }
 
+float LaneDetector::computeOutputViewRange(float smoothed, float measured, int age) const {
+	// The smoothed view range starts from 0 with a new lane and needs a few frames to reach the measured one, which
+	// held a new lane below min_reliable_view_range_ even when this frame sees it far enough
+	if(age <= max_new_lane_age_for_measured_view_range_ && smoothed < min_reliable_view_range_ && measured >= min_reliable_view_range_) {
+		return measured;
+	}
+
+	return smoothed;
+}
+
 void LaneDetector::updateOutputGate() {
 	const std::array<float, 4>* curves[2] = {&left_lane_out_, &right_lane_out_};
 	const float view_ranges[2]            = {left_view_range_out_, right_view_range_out_};
@@ -1477,6 +1487,9 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 	left_view_range_estimation_  = lane_reliability_decision_->trackViewRange(vehicle_speed_, left_view_range_, left_view_range_estimation_);
 	right_view_range_estimation_ = lane_reliability_decision_->trackViewRange(vehicle_speed_, right_view_range_, right_view_range_estimation_);
 
+	lane_age_[0] = left_lane_quality_ > 0 ? lane_age_[0] + 1 : 0;
+	lane_age_[1] = right_lane_quality_ > 0 ? lane_age_[1] + 1 : 0;
+
 	/**********************
         Estimate the lane width
         ***********************/
@@ -1555,7 +1568,7 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
         left_lane_out_  = curve_param_.left_curve_;
         left_lane_out_[3] += computeOutputOffset(left_dual_lane_flag_);
         left_lane_out_prev_ = left_lane_out_;
-        left_view_range_out_ = left_view_range_estimation_;
+        left_view_range_out_ = computeOutputViewRange(left_view_range_estimation_, left_view_range_, lane_age_[0]);
     } else {
         left_lane_out_ = left_lane_out_prev_;
     }
@@ -1564,7 +1577,7 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
         right_lane_out_ = curve_param_.right_curve_;
         right_lane_out_[3] -= computeOutputOffset(right_dual_lane_flag_);
         right_lane_out_prev_ = right_lane_out_;
-        right_view_range_out_ = right_view_range_estimation_;
+        right_view_range_out_ = computeOutputViewRange(right_view_range_estimation_, right_view_range_, lane_age_[1]);
     } else {
         right_lane_out_ = right_lane_out_prev_;
     }

@@ -146,6 +146,9 @@ class LaneDetector {
 	// Sample the intensity image beside an output curve (position: 0 left, 1 right)
 	LaneBands measureLaneBands(const std::array<float, 4>& curve, float view_range, int position) const;
 
+	// Output view range of a reported lane from the smoothed and this frame's view range, and the frames since quality 0
+	float computeOutputViewRange(float smoothed, float measured, int age) const;
+
 	// Probability that each lane reported in this frame is wrong (OutputGateModel); updates the reported age
 	void updateOutputGate();
 
@@ -192,6 +195,10 @@ class LaneDetector {
 	// ending before 14 m cannot match, and on the full validation split 45% of them have no ground truth.
 	const float min_reliable_view_range_ = 14.0f;
 
+	// Up to this many frames after quality 0, a lane whose smoothed view range is still below min_reliable_view_range_
+	// is output with the view range measured in this frame when that one reaches it
+	const int max_new_lane_age_for_measured_view_range_ = 5;
+
 	// Inner line check: lane width at 12 m above which each side looks for a parallel line inside it, the search
 	// window (center offset and half width) inside the tracked curve, the minimum length of the found features,
 	// the frames it has to persist at a stable offset, and the tracking roi half width at the new position [m]
@@ -213,6 +220,7 @@ class LaneDetector {
 
 	// Consecutive frames each side (0 left, 1 right) has been reported before the gate, and the gate probability
 	int   reported_age_[2]      = {0, 0};
+	int   lane_age_[2]          = {0, 0};  // consecutive frames with lane quality above 0 (0 left, 1 right)
 	float wrong_probability_[2] = {0.0f, 0.0f};
 	LaneBands lane_bands_[2]    = {};
 
