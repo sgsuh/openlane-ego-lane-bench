@@ -731,6 +731,44 @@ int LaneCurveFitting::computeFittingErrors(std::vector<float>& x, std::vector<fl
 	return model_degree;
 }
 
+void LaneCurveFitting::fallBackToLine(const std::vector<float>& x, const std::vector<float>& y, std::array<float, 4>& curve) const {
+	const int n = x.size();
+
+	if(line_fallback_max_residual_ <= 0.0f || n < 3) {
+		return;
+	}
+
+	double sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0;
+
+	for(int i = 0; i < n; ++i) {
+		sx += x[i];
+		sy += y[i];
+		sxx += x[i] * x[i];
+		sxy += x[i] * y[i];
+	}
+
+	const double det = n * sxx - sx * sx;
+
+	if(std::abs(det) < 1e-9) {
+		return;
+	}
+
+	const double slope  = (n * sxy - sx * sy) / det;
+	const double offset = (sy - slope * sx) / n;
+
+	double residual = 0.0;
+
+	for(int i = 0; i < n; ++i) {
+		residual += std::abs(slope * x[i] + offset - y[i]);
+	}
+
+	if(residual / n > line_fallback_max_residual_) {
+		return;
+	}
+
+	curve = {0.0f, 0.0f, static_cast<float>(slope), static_cast<float>(offset)};
+}
+
 int LaneCurveFitting::fitLaneEquation(std::shared_ptr<CameraCalibration>& cam_calib, std::vector<LaneFeature>& left_lane_feature, std::vector<LaneFeature>& right_lane_feature, CurveParam& curve_param, float& left_view_range, float& right_view_range, float& left_inlier_ratio, float& right_inlier_ratio, int& num_left_inlier_points, int& num_right_inlier_points) {
 	int num_left_feature  = left_lane_feature.size();
 	int num_right_feature = right_lane_feature.size();
@@ -1067,6 +1105,16 @@ int LaneCurveFitting::fitLaneEquation(std::shared_ptr<CameraCalibration>& cam_ca
 			lane_valid_flag &= 0x01;
 			invalid_reason_[1] = 4;
 		}
+	}
+
+	// A fit beyond the curvature limit is mostly a wild cubic through points on a gentle curve: replace it with
+	// the least squares line through the same inliers when that line fits them closely
+	if((lane_valid_flag & 0x01) && std::abs(curve_param.left_curve_[1]) > g_max_lane_curvature) {
+		fallBackToLine(left_x_inlier_, left_y_inlier_, curve_param.left_curve_);
+	}
+
+	if((lane_valid_flag & 0x02) && std::abs(curve_param.right_curve_[1]) > g_max_lane_curvature) {
+		fallBackToLine(right_x_inlier_, right_y_inlier_, curve_param.right_curve_);
 	}
 
 	// If the radius of the curve is smaller than the threshold(50m), the fitting result is invalid

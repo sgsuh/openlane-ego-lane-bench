@@ -26,6 +26,8 @@ struct Options {
 	std::string reference    = "center";
 	unsigned int seed        = 0;
 	bool        debug        = false;
+	bool        output_gate  = true;
+	float       line_fallback = 0.1f;
 	fs::path    save_vis_dir;
 };
 
@@ -50,6 +52,8 @@ void printUsage(const char* program) {
 	          << "  --max-segments <n>    Limit the number of segments\n"
 	          << "  --intensity <bg|rg>   Intensity image channels: (B+G)/2 or (R+G)/2 (default: rg)\n"
 	          << "  --lane-reference <r>  Output curve position: inner (marking inner edge) or center (default: center)\n"
+	          << "  --output-gate <on|off> Report lanes the output gate finds likely wrong with quality 1 (default: on)\n"
+	          << "  --line-fallback <m>   Replace fits beyond the curvature limit by a line within this mean residual [m] (default: 0.1, 0: off)\n"
 	          << "  --debug               Add the lane quality decision state to each prediction line\n"
 	          << "  --visualize           Show debug window\n"
 	          << "  --save-vis <dir>      Save debug images\n";
@@ -83,6 +87,14 @@ bool parseOptions(int argc, char** argv, Options& options) {
 			options.reference = next();
 		} else if(arg == "--seed") {
 			options.seed = static_cast<unsigned int>(std::stoul(next()));
+		} else if(arg == "--output-gate") {
+			const std::string value = next();
+			if(value != "on" && value != "off") {
+				throw std::runtime_error("output gate must be on or off");
+			}
+			options.output_gate = value == "on";
+		} else if(arg == "--line-fallback") {
+			options.line_fallback = std::stof(next());
 		} else if(arg == "--debug") {
 			options.debug = true;
 		} else if(arg == "--visualize") {
@@ -215,7 +227,15 @@ nlohmann::json toJson(const egolane::LaneQualityDebug& side) {
 	        {"score", side.score},
 	        {"track_curve", side.track_curve},
 	        {"track_roi_width", side.track_roi_width},
-	        {"roi_corrected", side.roi_corrected}};
+	        {"roi_corrected", side.roi_corrected},
+	        {"band", {{"n", side.band.num_samples},
+	                  {"inner", side.band.inner},
+	                  {"outer", side.band.outer},
+	                  {"inner_std", side.band.inner_std},
+	                  {"outer_std", side.band.outer_std},
+	                  {"inner_saturation", side.band.inner_saturation},
+	                  {"outer_saturation", side.band.outer_saturation}}},
+	        {"wrong_probability", side.wrong_probability}};
 }
 
 nlohmann::json toJson(const egolane::LaneDebug& debug) {
@@ -278,6 +298,8 @@ void runSegment(const Options& options, const std::string& segment) {
 
 	detector.setVisualization(draw);
 	detector.setRandomSeed(options.seed);
+	detector.setOutputGate(options.output_gate);
+	detector.setLineFallback(options.line_fallback);
 	detector.setLaneReference(options.reference == "inner" ? egolane::LaneReference::kInnerEdge : egolane::LaneReference::kMarkingCenter);
 	detector.setIntensityChannels(options.intensity == "rg" ? egolane::IntensityChannels::kRedGreen : egolane::IntensityChannels::kBlueGreen);
 

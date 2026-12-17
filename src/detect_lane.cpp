@@ -1,5 +1,7 @@
 #include "detect_lane.h"
 
+#include <limits>
+
 namespace egolane {
 LaneDetector::LaneDetector(const Eigen::Matrix3f& intrinsic, const Eigen::Matrix4f& extrinsic) {
 	camera_calibration_         = std::make_shared<CameraCalibration>(intrinsic, extrinsic);
@@ -276,6 +278,131 @@ void LaneDetector::setRandomSeed(unsigned int seed) {
 	lane_curve_fitting_->setRandomSeed(seed);
 }
 
+void LaneDetector::setLineFallback(float max_residual) {
+	lane_curve_fitting_->setLineFallback(max_residual);
+}
+
+void LaneDetector::updateOutputGate() {
+	const std::array<float, 4>* curves[2] = {&left_lane_out_, &right_lane_out_};
+	const float view_ranges[2]            = {left_view_range_out_, right_view_range_out_};
+	const int   num_lane_features[2]      = {num_left_lane_feature_, num_right_lane_feature_};
+	const float inlier_ratios[2]          = {left_inlier_ratio_, right_inlier_ratio_};
+	const int   num_inliers[2]            = {num_left_inlier_points_, num_right_inlier_points_};
+
+	// Reported as getResult reports it without the gate
+	const bool reported[2] = {left_lane_quality_ >= 2 && left_view_range_out_ >= min_reliable_view_range_,
+	                          right_lane_quality_ >= 2 && right_view_range_out_ >= min_reliable_view_range_};
+
+	for(int side = 0; side < 2; ++side) {
+		reported_age_[side]      = reported[side] ? reported_age_[side] + 1 : 0;
+		wrong_probability_[side] = 0.0f;
+
+		if(!reported[side]) {
+			continue;
+		}
+
+		const std::array<float, 4>& c = *curves[side];
+		const auto y = [&c](float x) { return ((c[0] * x + c[1]) * x + c[2]) * x + c[3]; };
+
+		const LaneBands& band = lane_bands_[side];
+		const bool       measured = band.num_samples > 0;
+		const float      nan      = std::numeric_limits<float>::quiet_NaN();
+
+		std::array<float, kNumOutputGateFeatures> values;
+		values[kViewRange]          = view_ranges[side];
+		values[kAge]                = reported_age_[side];
+		values[kAbsHeading]         = std::abs(c[2]);
+		values[kAbsCurvature]       = std::abs(c[1]);
+		values[kFarBend]            = std::abs(y(30.0f) - y(12.0f) - 18.0f * c[2]);
+		values[kLaneFeatures]       = num_lane_features[side];
+		values[kOtherReported]      = reported[1 - side];
+		values[kInlierRatio]        = inlier_ratios[side];
+		values[kOffset12]           = side == 0 ? y(12.0f) : -y(12.0f);
+		values[kScore]              = lane_reliability_decision_->last_score_[side];
+		values[kInliers]            = num_inliers[side];
+		values[kSpeed]              = vehicle_speed_;
+		values[kBandIntensityDiff]  = measured ? std::abs(band.outer - band.inner) : nan;
+		values[kBandSaturationDiff] = measured ? std::abs(band.outer_saturation - band.inner_saturation) : nan;
+		values[kBandOuterStd]       = measured ? band.outer_std : nan;
+		values[kBandInnerStd]       = measured ? band.inner_std : nan;
+
+		wrong_probability_[side] = OutputGateModel::probability(values);
+	}
+}
+
+LaneBands LaneDetector::measureLaneBands(const std::array<float, 4>& curve, float view_range, int position) const {
+	LaneBands band{};
+
+	const cv::Mat& color = image_preprocessor_->quarter_resized_image_;
+
+	if(color.empty() || view_range < band_min_distance_ + 2.0f) {
+		return band;
+	}
+
+	// Outward is away from the vehicle: +y for the left lane, -y for the right lane
+	const float outward = position == 0 ? 1.0f : -1.0f;
+
+	std::vector<float> intensity[2];
+	std::vector<float> saturation[2];
+
+	for(float x = band_min_distance_; x <= std::min(band_max_distance_, view_range) + 1e-3f; x += band_step_) {
+		const float y = ((curve[0] * x + curve[1]) * x + curve[2]) * x + curve[3];
+
+		for(int k = 0; k < 2; ++k) {
+			const float sign = k == 0 ? -outward : outward;
+
+			for(float offset : band_offsets_) {
+				float u;
+				float v;
+				camera_calibration_->convertWorld2Image(x, y + sign * offset, u, v);
+
+				const int iu = static_cast<int>(u);
+				const int iv = static_cast<int>(v);
+
+				if(iu < 0 || iu >= g_image_quarter_width || iv < 0 || iv >= g_image_quarter_height) {
+					continue;
+				}
+
+				const int index = iv * g_image_quarter_width + iu;
+				intensity[k].push_back(em_image_[index]);
+
+				const unsigned char* bgr = color.data + index * 3;
+				const int max_c = std::max({bgr[0], bgr[1], bgr[2]});
+				const int min_c = std::min({bgr[0], bgr[1], bgr[2]});
+				saturation[k].push_back(max_c > 0 ? 255.0f * (max_c - min_c) / max_c : 0.0f);
+			}
+		}
+	}
+
+	const size_t n = std::min(intensity[0].size(), intensity[1].size());
+
+	if(n < 5) {
+		return band;
+	}
+
+	const auto median = [](std::vector<float> values) {
+		std::nth_element(values.begin(), values.begin() + values.size() / 2, values.end());
+		return values[values.size() / 2];
+	};
+
+	const auto deviation = [](const std::vector<float>& values) {
+		double sum = 0.0, sum_sq = 0.0;
+		for(float a : values) { sum += a; sum_sq += a * a; }
+		const double mean = sum / values.size();
+		return static_cast<float>(std::sqrt(std::max(0.0, sum_sq / values.size() - mean * mean)));
+	};
+
+	band.num_samples      = static_cast<int>(n);
+	band.inner            = median(intensity[0]);
+	band.outer            = median(intensity[1]);
+	band.inner_std        = deviation(intensity[0]);
+	band.outer_std        = deviation(intensity[1]);
+	band.inner_saturation = median(saturation[0]);
+	band.outer_saturation = median(saturation[1]);
+
+	return band;
+}
+
 LaneResult LaneDetector::getResult() const {
 	LaneResult result;
 
@@ -286,6 +413,15 @@ LaneResult LaneDetector::getResult() const {
 	// A lane seen only a short way ahead is not reported as reliable; the tracking state is unchanged
 	result.left_quality_  = (left_lane_quality_ >= 2 && left_view_range_out_ < min_reliable_view_range_) ? 1 : left_lane_quality_;
 	result.right_quality_ = (right_lane_quality_ >= 2 && right_view_range_out_ < min_reliable_view_range_) ? 1 : right_lane_quality_;
+	// The same for a lane the output gate finds likely wrong
+	if(output_gate_ && result.left_quality_ >= 2 && wrong_probability_[0] > OutputGateModel::threshold) {
+		result.left_quality_ = 1;
+	}
+
+	if(output_gate_ && result.right_quality_ >= 2 && wrong_probability_[1] > OutputGateModel::threshold) {
+		result.right_quality_ = 1;
+	}
+
 	result.left_type_        = left_lane_type_;
 	result.right_type_       = right_lane_type_;
 	result.left_color_       = left_lane_color_;
@@ -1435,6 +1571,15 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 
 
 	debug_.detection_state = lane_detection_state_;
+	lane_bands_[0]         = measureLaneBands(left_lane_out_, left_view_range_out_, 0);
+	lane_bands_[1]         = measureLaneBands(right_lane_out_, right_view_range_out_, 1);
+
+	updateOutputGate();
+
+	debug_.left.band               = lane_bands_[0];
+	debug_.right.band              = lane_bands_[1];
+	debug_.left.wrong_probability  = wrong_probability_[0];
+	debug_.right.wrong_probability = wrong_probability_[1];
 
 	if(!visualization_) {
 		return;

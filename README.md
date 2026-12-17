@@ -57,6 +57,9 @@ build/openlane_ego_lane --lane-reference inner
 
 # Add the state behind the lane quality decision to each line (for analysis)
 build/openlane_ego_lane --debug
+
+# Without the output gate, or without the line fallback for fits beyond the curvature limit
+build/openlane_ego_lane --output-gate off --line-fallback 0
 ```
 
 Predictions are written to `output/<split>/<segment>.jsonl`, one line per frame.
@@ -68,11 +71,12 @@ Predictions are written to `output/<split>/<segment>.jsonl`, one line per frame.
 ```
 - Frame: origin on the ground right below the camera, x forward, y left (meters)
 - Curve: `y = c3·x³ + c2·x² + c1·x + c0`, valid up to `view_range`
-- `quality`: 0 (none) to 3; 2 or more is reliable. A lane whose `view_range` is below 14 m is reported with at most quality 1
+- `quality`: 0 (none) to 3; 2 or more is reliable. A lane whose `view_range` is below 14 m, or that the output gate finds likely wrong, is reported with at most quality 1
 - `type`: 0 none, 1 solid, 2 dashed; `color`: 0 white, 1 yellow, 2 blue; `dual`: 1 for a double marking; `marker_width`: measured marking width [m]
 - `vehicle_speed` (km/h) and `yaw_rate` (deg/s) are derived from the label `pose`
 - With `--debug`, a `debug` object records why a side is or is not reported: the speed gate (3 km/h), the feature histogram warm-up, feature counts per stage, the curve fit valid flag and `invalid_reason` (1 few points, 2 few inliers, 3 fewer than 5 inliers closer than 20 m, 4 no curve model, 5 curvature too large), the Kalman prediction error, the quality score before (`raw_score`) and after smoothing (`score`), the tracked curve and roi, and whether a lost side was re-detected next to the opposite lane (`redetected`), and in detection mode the initial curves (`detection_roi`) and the inner lane candidates (`candidates`: start x, start y, end x, end y, length)
 - `moved_inward`: bit 0 left, bit 1 right: track moved to a parallel line inside a too wide lane
+- `band`: image bands 0.25-0.6 m beside the output curve at 8-20 m (median intensity and saturation inside and outside, intensity standard deviations), and `wrong_probability`: the output gate probability (0 when the lane is not reported)
 
 ## Evaluate
 ```bash
@@ -131,6 +135,8 @@ python3 tools/evaluate.py --data-root /data/openlane-dev --pred output/dev/valid
 - While tracking, each side is searched only around its own tracked curve, and lane pair detection runs only when both sides are lost. A side that lost its features therefore stayed lost while the opposite lane was tracked: its curve had usually drifted (on the full validation split, 70% of these curves were more than 0.5 m from the ground truth, with a 0.3 m search window). Such a side is now searched within 1.0 m of the opposite lane shifted by the estimated lane width, and tracking restarts there. On the full validation split, F1 rises from 0.465 to 0.499 (precision 0.656 -> 0.674, recall 0.360 -> 0.396).
 - A side can lock on the outer of two parallel lines, such as a bike, bus or parking lane line next to the lane line. When both sides are tracked and the lane is wider than 3.8 m at 12 m, each single-marking side looks for a parallel line 0.35-1.25 m inside it; if one persists for 3 frames at a stable offset, the track moves to it. On the full validation split this fires only 17 times but corrects long runs: F1 0.620 -> 0.625 (seed 0) and 0.620 -> 0.631 (seed 1), with precision, recall and lateral error all improving.
 - Lanes with an output view range below 14 m are reported with quality 1 (not reliable). This follows the benchmark rather than the detector: lanes are scored from 10 m with at least 5 samples at 1 m spacing, so a shorter lane can never match and counts as a false positive. On the full validation split 15% of the reported lanes were that short; 45% of them had no ground truth lane, 41% matched the ground truth within 0.3 m between 7 and 14 m, and 8% were wrong. Precision rises from 0.666 to 0.787 and F1 from 0.578 to 0.620 with no change in true positives; most of this gain comes from the scoring rule, not from better detection.
+- An output gate reports a lane with quality 1 when a logistic model finds it likely wrong (no ground truth lane, or a different lane). Its 16 inputs come from the reported lane: view range, frames reported in a row, heading, curvature, bend beyond 12 m, lateral offset at 12 m, feature, inlier and score values, vehicle speed, whether the other side is reported, and the image beside the lane (a lane on a curb or in clutter has a different or uneven road surface on its outer side). The model was fit on the training split only and the threshold (0.70) chosen there. On the full validation split (mean of seeds 0/1/2), precision rises from 0.791 to 0.832 and F1 from 0.626 to 0.632, higher on every seed.
+- A curve fit beyond the curvature limit (radius 25 m) was dropped. These are mostly wild cubic fits on gentle curves (the ground truth of 93% of them is within the limit); the fit is now replaced by the least squares line through the same inliers when its mean absolute residual is at most 0.1 m (`--line-fallback`). Alone it trades precision for recall (F1 0.629, precision 0.771); with the output gate, F1 rises to 0.640 (0.641 / 0.638 / 0.639 over seeds 0/1/2) with precision 0.821 and recall 0.524, against 0.626 / 0.791 / 0.517 without both. Curve F1 rises from 0.548 to 0.587 and intersection F1 from 0.424 to 0.443; extreme weather F1 falls from 0.539 to 0.524, and the 30-40 m lateral error rises from 0.141 to 0.148 m.
 - Lane width defaults and limits follow US roads (3.7 m default, 2.5–5.0 m range).
 - The detector assumes a flat road, so accuracy is expected to drop on slopes.
 

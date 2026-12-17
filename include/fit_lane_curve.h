@@ -16,6 +16,9 @@ class LaneCurveFitting {
 	// RANSAC sampling uses a generator owned by this object, so results do not depend on what ran before
 	void setRandomSeed(unsigned int seed) { rng_.seed(seed); }
 
+	// Mean absolute residual [m] up to which a fit beyond the curvature limit is replaced by a line (0: off, default 0.1)
+	void setLineFallback(float max_residual) { line_fallback_max_residual_ = max_residual; }
+
 	int fitLaneEquation(std::shared_ptr<CameraCalibration>& cam_calib, std::vector<LaneFeature>& left_lane_feature, std::vector<LaneFeature>& right_lane_feature, CurveParam& curve_param, float& left_view_range, float& right_view_range, float& left_inlier_ratio, float& right_inlier_ratio, int& num_left_inlier_points, int& num_right_inlier_points);
 
 	int num_left_point_;
@@ -44,6 +47,10 @@ class LaneCurveFitting {
 	int sampleIndex(int num_points) { return static_cast<int>(rng_() % static_cast<unsigned int>(num_points)); }
 
 	std::mt19937 rng_{0};
+
+	float line_fallback_max_residual_ = 0.1f;
+
+	void fallBackToLine(const std::vector<float>& x, const std::vector<float>& y, std::array<float, 4>& curve) const;
 
 	void findQuadraticCurveInlier(std::vector<float>& feature_x, std::vector<float>& feature_y, std::vector<float>& inlier_x, std::vector<float>& inlier_y);
 	void findCubicCurveInlier(std::vector<float>& feature_x, std::vector<float>& feature_y, std::vector<float>& inlier_x, std::vector<float>& inlier_y);

@@ -10,6 +10,7 @@
 #include "detect_tar_seam.h"
 #include "extract_feature.h"
 #include "fit_lane_curve.h"
+#include "output_gate.h"
 #include "predict_undetected_lane.h"
 #include "preprocess_image.h"
 #include "recognize_lane_color.h"
@@ -44,6 +45,17 @@ struct LaneResult {
 	float right_marker_width_;
 };
 
+// Image around an output lane: bands beside the lane on the ground, 8-20 m ahead (input of the output gate)
+struct LaneBands {
+	int   num_samples;             // pixels sampled in each band (0: not measured)
+	float inner;                   // median intensity of the band toward the vehicle
+	float outer;                   // median intensity of the band away from the vehicle
+	float inner_std;               // standard deviation of the intensity in the inner band
+	float outer_std;
+	float inner_saturation;        // median HSV saturation (0-255) in the inner band
+	float outer_saturation;
+};
+
 // Internal state behind the lane quality decision of one side, for analysis only
 struct LaneQualityDebug {
 	int   valid_flag;              // curve fitting valid flag (stale when the speed gate is closed)
@@ -61,6 +73,8 @@ struct LaneQualityDebug {
 	std::array<float, 4> track_curve;  // tracked curve (inner edge) after the kalman update
 	float track_roi_width;         // half width of the tracking roi [m]
 	int   roi_corrected;           // tracking roi corrected from the feature histogram in this frame
+	LaneBands band;            // image beside the output curve
+	float wrong_probability;       // output gate: probability that the lane reported before the gate is wrong (0 if not reported)
 };
 
 struct LaneDebug {
@@ -110,6 +124,12 @@ class LaneDetector {
 
 	void setLaneReference(LaneReference reference) { lane_reference_ = reference; }
 
+	// Report lanes the output gate finds likely wrong with quality 1 (default on)
+	void setOutputGate(bool enable) { output_gate_ = enable; }
+
+	// Replace curve fits beyond the curvature limit by a line when its mean absolute residual is below this [m] (0: off, default 0.1)
+	void setLineFallback(float max_residual);
+
 	// Seed of the RANSAC sampler (default 0)
 	void setRandomSeed(unsigned int seed);
 
@@ -122,6 +142,12 @@ class LaneDetector {
 	void checkLDValidity();
 
 	float computeOutputOffset(int dual_lane_flag) const;
+
+	// Sample the intensity image beside an output curve (position: 0 left, 1 right)
+	LaneBands measureLaneBands(const std::array<float, 4>& curve, float view_range, int position) const;
+
+	// Probability that each lane reported in this frame is wrong (OutputGateModel); updates the reported age
+	void updateOutputGate();
 
 	// Search the lost side next to the reliable opposite lane, one lane width away (position: 0 left, 1 right)
 	void redetectLostLane(int position);
@@ -176,6 +202,19 @@ class LaneDetector {
 	const int   min_inner_line_frames_              = 3;
 	const float max_inner_line_offset_change_       = 0.2f;
 	const float inner_line_track_width_             = 0.3f;
+
+	// Image bands beside an output curve (measureLaneBands): longitudinal range and step, lateral offsets [m]
+	const float                band_min_distance_ = 8.0f;
+	const float                band_max_distance_ = 20.0f;
+	const float                band_step_         = 0.5f;
+	const std::array<float, 3> band_offsets_      = {0.25f, 0.4f, 0.6f};
+
+	bool output_gate_ = true;
+
+	// Consecutive frames each side (0 left, 1 right) has been reported before the gate, and the gate probability
+	int   reported_age_[2]      = {0, 0};
+	float wrong_probability_[2] = {0.0f, 0.0f};
+	LaneBands lane_bands_[2]    = {};
 
 	// Half width of the search window for a lost side, one lane width from the reliable opposite lane [m]
 	const float lost_lane_search_width_ = 1.0f;
