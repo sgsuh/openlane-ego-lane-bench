@@ -7,6 +7,7 @@ Run and evaluate a classical ego lane detector (edge detection → RANSAC curve 
 apps/openlane_runner.cpp   Runs the detector over OpenLane segments frame by frame
 include/, src/             Ego lane detection algorithm (egolane library)
 tools/evaluate.py          Evaluates predictions against OpenLane ground truth
+tools/gate/                Fits the output gate (include/output_gate.h) on the training split
 docker/Dockerfile          Development image (Ubuntu 22.04, OpenCV, Eigen, nlohmann-json)
 compose.yaml               Development container setup
 .devcontainer/             VS Code Dev Container configuration
@@ -100,6 +101,29 @@ Reported metrics:
 | lateral error | Mean / median / p90 absolute lateral error per distance bin (`--bin-size`, default 10 m) |
 | type / color accuracy | Solid vs. dashed and white vs. yellow agreement on TP lanes with a single-line ground truth category |
 | scenarios | Per-scenario metrics from the OpenLane case lists (curve, night, intersection, ...) |
+
+## Output gate
+`include/output_gate.h` holds a logistic model that reports a likely wrong lane with quality 1 (see Adaptations). Its inputs come from the detector's output, so a change in detection shifts them: refit the gate on the training split after such a change. The detector writes the gate probability of every lane it reports before the gate (`wrong_probability` in the `--debug` output), so a gated run also gives the result without the gate.
+
+```bash
+# 1. --debug runs of the changed detector on both splits (training: about 3-4 h from an external drive)
+build/openlane_ego_lane --split training --debug --output output/train_x
+build/openlane_ego_lane --split validation --debug --output output/val_x
+
+# 2. Inputs and outcome (without the gate) of every lane reported before the gate: <run>/gate_rows.pkl
+python3 tools/gate/collect.py output/train_x --split training
+python3 tools/gate/collect.py output/val_x --split validation
+
+# 3. Fit on training only; the threshold is the best training F1 (or --threshold). Prints both splits by threshold
+python3 tools/gate/train.py output/train_x output/val_x --out output/train_x/gate.json
+
+# 4. New header, rebuild, and check the detector against the Python model on a new --debug run
+python3 tools/gate/write_header.py output/train_x/gate.json --note "<commit>, seed 0" > include/output_gate.h
+cmake --build build
+build/openlane_ego_lane --split validation --debug --output output/val_y
+python3 tools/gate/check.py output/val_y/validation output/train_x/gate.json
+```
+The validation numbers of step 3 are offline; confirm the refit over seeds 0/1/2 on the validation split before keeping it.
 
 ## Development subset
 Running the full validation split from an external drive is I/O bound (about 50 minutes). For quick iterations, copy a small, fixed subset to a local disk.
