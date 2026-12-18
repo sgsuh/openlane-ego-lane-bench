@@ -40,10 +40,12 @@ int LaneReliabilityDecision::decideLaneQuality(int lane_parallel_flag, int posit
 	last_raw_score_[position == 0 ? 0 : 1] = score;
 
 	if(position == 0) {
-		left_score_ = left_score_ * (1.0f - score_weight_) + score * score_weight_;
+		left_score_ = restart_score_[0] ? score : left_score_ * (1.0f - score_weight_) + score * score_weight_;
+		restart_score_[0] = 0;
 		score       = left_score_;
 	} else {
-		right_score_ = right_score_ * (1.0f - score_weight_) + score * score_weight_;
+		right_score_ = restart_score_[1] ? score : right_score_ * (1.0f - score_weight_) + score * score_weight_;
+		restart_score_[1] = 0;
 		score        = right_score_;
 	}
 

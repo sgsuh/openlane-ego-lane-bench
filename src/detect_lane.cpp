@@ -1402,12 +1402,15 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 
 		// The kalman filter reports the maximum prediction error when it starts tracking, which keeps a new lane
 		// unreliable for several frames. Skip this delay for a new lane at a plausible ego lane position.
+		// A plausible new lane also starts its smoothed score from its own score, not from the score of the lost track
 		if(lane_curve_track_->initialized_[0] && isPlausibleNewLane(0)) {
 			left_prediction_error_.fill(0.0f);
+			lane_reliability_decision_->restartScore(0);
 		}
 
 		if(lane_curve_track_->initialized_[1] && isPlausibleNewLane(1)) {
 			right_prediction_error_.fill(0.0f);
+			lane_reliability_decision_->restartScore(1);
 		}
 
 		// If failed to detect both lane

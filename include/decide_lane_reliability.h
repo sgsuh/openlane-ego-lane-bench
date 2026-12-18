@@ -13,10 +13,14 @@ class LaneReliabilityDecision {
 	// Score of the last decision per side (0: left, 1: right), for analysis only
 	float last_raw_score_[2] = {0.0f, 0.0f};
 	float last_score_[2]     = {0.0f, 0.0f};
+	// The next decision of this side (0: left, 1: right) starts the score smoothing from its own score
+	void restartScore(int position) { restart_score_[position == 0 ? 0 : 1] = 1; }
 
 	float trackViewRange(float vehicle_speed, float view_range_measurement, float view_range_estimation);
 
    protected:
+	int restart_score_[2] = {0, 0};
+
 	// const int min_reliable_inlier_points = 40;
 	const int min_reliable_inlier_points = 10;
 
