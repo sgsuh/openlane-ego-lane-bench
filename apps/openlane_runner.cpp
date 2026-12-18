@@ -53,7 +53,7 @@ void printUsage(const char* program) {
 	          << "  --intensity <bg|rg>   Intensity image channels: (B+G)/2 or (R+G)/2 (default: rg)\n"
 	          << "  --lane-reference <r>  Output curve position: inner (marking inner edge) or center (default: center)\n"
 	          << "  --output-gate <on|off> Report lanes the output gate finds likely wrong with quality 1 (default: on)\n"
-	          << "  --line-fallback <m>   Replace fits beyond the curvature limit by a line within this mean residual [m] (default: 0.1, 0: off)\n"
+	          << "  --line-fallback <m>   Replace fits beyond the curvature limit (inliers to 14 m or more, inlier ratio 0.95) by a line within this mean residual [m] (default: 0.1, 0: off)\n"
 	          << "  --debug               Add the lane quality decision state to each prediction line\n"
 	          << "  --visualize           Show debug window\n"
 	          << "  --save-vis <dir>      Save debug images\n";
@@ -235,7 +235,8 @@ nlohmann::json toJson(const egolane::LaneQualityDebug& side) {
 	                  {"outer_std", side.band.outer_std},
 	                  {"inner_saturation", side.band.inner_saturation},
 	                  {"outer_saturation", side.band.outer_saturation}}},
-	        {"wrong_probability", side.wrong_probability}};
+	        {"wrong_probability", side.wrong_probability},
+	        {"line_fallback", side.line_fallback}};
 }
 
 nlohmann::json toJson(const egolane::LaneDebug& debug) {

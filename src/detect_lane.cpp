@@ -1473,6 +1473,8 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 
 		debug_.left = {left_curve_valid_flag_, lane_curve_fitting_->invalid_reason_[0], left_solid_no_feature, num_left_lane_feature_, num_left_inner_lane_feature_, num_left_detected_feature_, num_left_inlier_points_, left_inlier_ratio_, left_view_range_, left_prediction_error_, left_solid_no_feature ? 0.0f : lane_reliability_decision_->last_raw_score_[0], left_solid_no_feature ? 0.0f : lane_reliability_decision_->last_score_[0], curve_param_.left_curve_, left_lane_track_roi_width_, corrected_position & 0x01};
 		debug_.right = {right_curve_valid_flag_, lane_curve_fitting_->invalid_reason_[1], right_solid_no_feature, num_right_lane_feature_, num_right_inner_lane_feature_, num_right_detected_feature_, num_right_inlier_points_, right_inlier_ratio_, right_view_range_, right_prediction_error_, right_solid_no_feature ? 0.0f : lane_reliability_decision_->last_raw_score_[1], right_solid_no_feature ? 0.0f : lane_reliability_decision_->last_score_[1], curve_param_.right_curve_, right_lane_track_roi_width_, (corrected_position >> 1) & 0x01};
+		debug_.left.line_fallback  = lane_curve_fitting_->line_fallback_residual_[0];
+		debug_.right.line_fallback = lane_curve_fitting_->line_fallback_residual_[1];
 	}
 
 	// If the reliability of the detected lane is 0, set the view range to 0

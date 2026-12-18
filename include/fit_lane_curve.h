@@ -32,6 +32,7 @@ class LaneCurveFitting {
 	// Why the last fit of each side (0: left, 1: right) is invalid, for analysis only
 	// 0: valid, 1: few points, 2: few inliers, 3: few inliers closer than 20 m, 4: no curve model, 5: curvature too large
 	int invalid_reason_[2] = {0, 0};
+	float line_fallback_residual_[2] = {-1.0f, -1.0f};  // mean abs residual of the line that replaced the fit, -1 if none
 
 	std::vector<float> left_x_;
 	std::vector<float> left_y_;
@@ -48,9 +49,11 @@ class LaneCurveFitting {
 
 	std::mt19937 rng_{0};
 
-	float line_fallback_max_residual_ = 0.1f;
+	float line_fallback_max_residual_      = 0.1f;
+	float line_fallback_min_view_range_    = 14.0f;  // furthest inlier [m]
+	float line_fallback_min_inlier_ratio_  = 0.95f;
 
-	void fallBackToLine(const std::vector<float>& x, const std::vector<float>& y, std::array<float, 4>& curve) const;
+	float fallBackToLine(const std::vector<float>& x, const std::vector<float>& y, float inlier_ratio, std::array<float, 4>& curve) const;
 
 	void findQuadraticCurveInlier(std::vector<float>& feature_x, std::vector<float>& feature_y, std::vector<float>& inlier_x, std::vector<float>& inlier_y);
 	void findCubicCurveInlier(std::vector<float>& feature_x, std::vector<float>& feature_y, std::vector<float>& inlier_x, std::vector<float>& inlier_y);

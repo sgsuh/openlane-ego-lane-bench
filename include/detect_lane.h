@@ -75,6 +75,7 @@ struct LaneQualityDebug {
 	int   roi_corrected;           // tracking roi corrected from the feature histogram in this frame
 	LaneBands band;            // image beside the output curve
 	float wrong_probability;       // output gate: probability that the lane reported before the gate is wrong (0 if not reported)
+	float line_fallback;           // mean abs residual of the line that replaced an over-curved fit, -1 if none
 };
 
 struct LaneDebug {
@@ -388,8 +389,8 @@ class LaneDetector {
 	std::array<float, 4> left_curve_track_;
 	std::array<float, 4> right_curve_track_;
 
-	std::array<float, 4> left_prediction_error_;
-	std::array<float, 4> right_prediction_error_;
+	std::array<float, 4> left_prediction_error_{};
+	std::array<float, 4> right_prediction_error_{};
 
 	std::array<float, 4> left_lane_out_;
 	std::array<float, 4> right_lane_out_;
