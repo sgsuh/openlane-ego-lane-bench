@@ -1001,6 +1001,12 @@ int FeatureSelection::correctTrackROI(std::array<float, 4>& left_curve, std::arr
 	left_corrected_offset  = left_curve[3];
 	right_corrected_offset = right_curve[3];
 
+	// The peaks are lateral positions of feature starts a few meters ahead. Compare them with the curve at that
+	// distance: compared with the offset at 0 m, heading and curvature alone moved a correctly tracked curve.
+	const float x_ref     = roi_correction_reference_distance_;
+	const float left_ref  = ((left_curve[0] * x_ref + left_curve[1]) * x_ref + left_curve[2]) * x_ref + left_curve[3];
+	const float right_ref = ((right_curve[0] * x_ref + right_curve[1]) * x_ref + right_curve[2]) * x_ref + right_curve[3];
+
 	// Test for the existence of road marking by finding the number of peaks
 	int index_i = 2;
 
@@ -1040,7 +1046,7 @@ int FeatureSelection::correctTrackROI(std::array<float, 4>& left_curve, std::arr
 		if(left_correction_count_ == 0) {
 			left_correction_count_++;
 			left_corrected_offset_prev_ = left_corrected_offset;
-		} else if(std::abs(left_corrected_offset_prev_ - left_corrected_offset) < 0.2f && std::abs(left_curve[3] - left_corrected_offset) > 0.2f && std::abs(left_corrected_offset) >= 0.6f) {
+		} else if(std::abs(left_corrected_offset_prev_ - left_corrected_offset) < 0.2f && std::abs(left_ref - left_corrected_offset) > 0.2f && std::abs(left_corrected_offset) >= 0.6f) {
 			left_correction_count_++;
 			left_corrected_offset_prev_ = left_corrected_offset;
 		} else {
@@ -1086,7 +1092,7 @@ int FeatureSelection::correctTrackROI(std::array<float, 4>& left_curve, std::arr
 		if(right_correction_count_ == 0) {
 			right_correction_count_++;
 			right_corrected_offset_prev_ = right_corrected_offset;
-		} else if(std::abs(right_corrected_offset_prev_ - right_corrected_offset) < 0.2f && std::abs(right_curve[3] - right_corrected_offset) > 0.2f && std::abs(right_corrected_offset) >= 0.6f) {
+		} else if(std::abs(right_corrected_offset_prev_ - right_corrected_offset) < 0.2f && std::abs(right_ref - right_corrected_offset) > 0.2f && std::abs(right_corrected_offset) >= 0.6f) {
 			right_correction_count_++;
 			right_corrected_offset_prev_ = right_corrected_offset;
 		} else {
@@ -1113,50 +1119,21 @@ int FeatureSelection::correctTrackROI(std::array<float, 4>& left_curve, std::arr
 			// Correct offsets
 			// if(corrected_lane_width >= 2.7f && corrected_lane_width <= 3.7f) {
             if(corrected_lane_width >= 3.5f && corrected_lane_width <= 4.5f) {
-				left_curve[3]  = left_corrected_offset;
-				right_curve[3] = right_corrected_offset;
+				left_curve[3]  += left_corrected_offset - left_ref;
+				right_curve[3] += right_corrected_offset - right_ref;
 			} else {
 				float min_offset  = std::min(std::abs(left_corrected_offset), std::abs(right_corrected_offset));
 				float diff_offset = std::abs(left_corrected_offset + right_corrected_offset);
 
 				if(diff_offset < min_offset * 0.35f) {
-					left_curve[3]  = left_corrected_offset;
-					right_curve[3] = right_corrected_offset;
+					left_curve[3]  += left_corrected_offset - left_ref;
+					right_curve[3] += right_corrected_offset - right_ref;
 				} else {
 					corrected_position = 0;
 				}
 			}
 
-			// Correct heading angles, curvatures, and curvature derivatives
-			if(corrected_position == 1) {
-				if(right_lane_quality >= 2) {
-					left_curve[0] = right_curve[0];
-					left_curve[1] = right_curve[1];
-					left_curve[2] = right_curve[2];
-				} else {
-					left_curve[0] = 0.0f;
-					left_curve[1] = 0.0f;
-					left_curve[2] = 0.0f;
-				}
-			} else if(corrected_position == 2) {
-				if(left_lane_quality >= 2) {
-					right_curve[0] = left_curve[0];
-					right_curve[1] = left_curve[1];
-					right_curve[2] = left_curve[2];
-				} else {
-					right_curve[0] = 0.0f;
-					right_curve[1] = 0.0f;
-					right_curve[2] = 0.0f;
-				}
-			} else if(corrected_position == 3) {
-				left_curve[0] = 0.0f;
-				left_curve[1] = 0.0f;
-				left_curve[2] = 0.0f;
-
-				right_curve[0] = 0.0f;
-				right_curve[1] = 0.0f;
-				right_curve[2] = 0.0f;
-			}
+			// The curves are shifted sideways and keep their shape (heading, curvature)
 		} else {
 			corrected_position = 0;
 		}

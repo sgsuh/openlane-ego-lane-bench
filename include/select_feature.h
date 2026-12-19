@@ -62,6 +62,8 @@ class FeatureSelection {
 	const int min_inner_lane_feature_point_                      = 10;
 	const int min_histogram_peaks_                               = 3;
 	const int roi_correction_track_count_                        = 3;
+	// The histogram holds feature starts closer than feature_histogram_roi_: compare its peaks with the curve here, not at 0 m
+	const float roi_correction_reference_distance_ = 7.0f;
 	const int detection_range_analysis_num_feature1_             = 11;
 	const int detection_range_analysis_num_feature2_             = 13;
 	const int detection_range_analysis_num_feature3_             = 15;
