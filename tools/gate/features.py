@@ -46,7 +46,10 @@ def segment_rows(lines):
             age[s] = age[s] + 1 if reported[s] else 0
             if not reported[s]:
                 continue
-            q, d, c = p[s], p["debug"][s], p[s]["curve"]
+            # The gate sees the curve before an S-shaped cubic is reported as its quadratic (runs before that change
+            # have no gate_curve and report the same curve)
+            q, d = p[s], p["debug"][s]
+            c = d.get("gate_curve", q["curve"])
             b = d["band"]
             measured = b["n"] > 0
             yield i, s, dict(

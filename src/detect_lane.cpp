@@ -1629,6 +1629,8 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 	debug_.right.band              = lane_bands_[1];
 	debug_.left.wrong_probability  = wrong_probability_[0];
 	debug_.right.wrong_probability = wrong_probability_[1];
+	debug_.left.gate_curve         = left_lane_out_;
+	debug_.right.gate_curve        = right_lane_out_;
 
 	if(!visualization_) {
 		return;

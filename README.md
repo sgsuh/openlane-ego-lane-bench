@@ -79,6 +79,7 @@ Predictions are written to `output/<split>/<segment>.jsonl`, one line per frame.
 - `moved_inward`: bit 0 left, bit 1 right: track moved to a parallel line inside a too wide lane
 - `band`: image bands 0.25-0.6 m beside the output curve at 8-20 m (median intensity and saturation inside and outside, intensity standard deviations), and `wrong_probability`: the output gate probability (0 when the lane is not reported)
 - `line_fallback`: mean absolute residual [m] of the line that replaced an over-curved fit in this frame, -1 if none (stale while the speed gate is closed, like `valid`)
+- `gate_curve`: the output curve the output gate and `band` use; it differs from the reported `curve` only when an S-shaped cubic is reported as its quadratic
 
 ## Evaluate
 ```bash

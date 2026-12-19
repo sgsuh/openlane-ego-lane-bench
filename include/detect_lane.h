@@ -76,6 +76,7 @@ struct LaneQualityDebug {
 	LaneBands band;            // image beside the output curve
 	float wrong_probability;       // output gate: probability that the lane reported before the gate is wrong (0 if not reported)
 	float line_fallback;           // mean abs residual of the line that replaced an over-curved fit, -1 if none
+	std::array<float, 4> gate_curve;  // output curve the gate and the bands use (the reported curve before an S shape is replaced)
 };
 
 struct LaneDebug {
