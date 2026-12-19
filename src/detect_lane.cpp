@@ -413,11 +413,26 @@ LaneBands LaneDetector::measureLaneBands(const std::array<float, 4>& curve, floa
 	return band;
 }
 
+// A cubic that changes its bending direction within the view range draws an S shape, which real lanes rarely
+// have at this range: report its least squares quadratic over [0, view range] instead. With t = x / L, the best
+// quadratic for t^3 on [0, 1] is 3/2 t^2 - 3/5 t + 1/20. Only the output changes; tracking keeps the cubic.
+static std::array<float, 4> removeInflection(const std::array<float, 4>& curve, float view_range) {
+	const float c3 = curve[0];
+	const float c2 = curve[1];
+	const float l  = view_range;
+
+	if(c3 == 0.0f || l <= 2.0f || (2.0f * c2) * (2.0f * c2 + 6.0f * c3 * l) > 0.0f) {
+		return curve;
+	}
+
+	return {0.0f, c2 + 1.5f * c3 * l, curve[2] - 0.6f * c3 * l * l, curve[3] + 0.05f * c3 * l * l * l};
+}
+
 LaneResult LaneDetector::getResult() const {
 	LaneResult result;
 
-	result.left_curve_       = left_lane_out_;
-	result.right_curve_      = right_lane_out_;
+	result.left_curve_       = removeInflection(left_lane_out_, left_view_range_out_);
+	result.right_curve_      = removeInflection(right_lane_out_, right_view_range_out_);
 	result.left_view_range_  = left_view_range_out_;
 	result.right_view_range_ = right_view_range_out_;
 	// A lane seen only a short way ahead is not reported as reliable; the tracking state is unchanged
