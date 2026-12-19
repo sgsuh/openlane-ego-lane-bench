@@ -24,8 +24,13 @@ def gated(line, side):
     return line[side]["quality"] == 1 and line["debug"][side].get("wrong_probability", 0.0) > 0.0
 
 
+def held(line, side):
+    """True if the lane is the output of the last moving frame, held while the vehicle is stopped (no gate input)."""
+    return line["debug"][side].get("held", 0) == 1
+
+
 def reported_before_gate(line, side):
-    return line[side]["quality"] >= 2 or gated(line, side)
+    return not held(line, side) and (line[side]["quality"] >= 2 or gated(line, side))
 
 
 def ungate(line):

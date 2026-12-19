@@ -77,6 +77,7 @@ struct LaneQualityDebug {
 	float wrong_probability;       // output gate: probability that the lane reported before the gate is wrong (0 if not reported)
 	float line_fallback;           // mean abs residual of the line that replaced an over-curved fit, -1 if none
 	std::array<float, 4> gate_curve;  // output curve the gate and the bands use (the reported curve before an S shape is replaced)
+	int   held;                    // 1: stopped, and the output of the last moving frame is reported (holdStoppedLanes)
 };
 
 struct LaneDebug {
@@ -116,7 +117,7 @@ class LaneDetector {
 	// vehicle_speed: km/h, yaw_rate: deg/s
 	void run(cv::Mat& color_image, float vehicle_speed, float yaw_rate);
 
-	LaneResult getResult() const;
+	LaneResult getResult() const { return result_; }
 
 	const LaneDebug& getDebug() const { return debug_; }
 
@@ -146,6 +147,8 @@ class LaneDetector {
 	float computeOutputOffset(int dual_lane_flag) const;
 
 	// Sample the intensity image beside an output curve (position: 0 left, 1 right)
+	LaneResult buildResult() const;
+	void       holdStoppedLanes();
 	LaneBands measureLaneBands(const std::array<float, 4>& curve, float view_range, int position) const;
 
 	// Output view range of a reported lane from the smoothed and this frame's view range, and the frames since quality 0
@@ -226,6 +229,13 @@ class LaneDetector {
 	int   lane_age_[2]          = {0, 0};  // consecutive frames with lane quality above 0 (0 left, 1 right)
 	float wrong_probability_[2] = {0.0f, 0.0f};
 	LaneBands lane_bands_[2]    = {};
+
+	// Output of this frame, and of the last frame with the speed gate open. While stopped, a side reported in that
+	// frame with a gate probability below max_hold_wrong_probability_ is reported unchanged (holdStoppedLanes)
+	LaneResult  result_{};
+	LaneResult  moving_result_{};
+	bool        hold_[2]                    = {false, false};
+	const float max_hold_wrong_probability_ = 0.5f;
 
 	// Half width of the search window for a lost side, one lane width from the reliable opposite lane [m]
 	const float lost_lane_search_width_ = 1.0f;

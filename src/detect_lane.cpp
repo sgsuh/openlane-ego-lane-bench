@@ -428,7 +428,52 @@ static std::array<float, 4> removeInflection(const std::array<float, 4>& curve, 
 	return {0.0f, c2 + 1.5f * c3 * l, curve[2] - 0.6f * c3 * l * l, curve[3] + 0.05f * c3 * l * l * l};
 }
 
-LaneResult LaneDetector::getResult() const {
+// The lanes are not fitted while the vehicle is stopped (speed gate), so a lane seen up to the stop is usually lost.
+// Report a side unchanged from the last moving frame while stopped, if it was reported there with an output gate
+// probability below max_hold_wrong_probability_: a lane still confident at the low speed before the stop.
+void LaneDetector::holdStoppedLanes() {
+	const bool moving = vehicle_speed_ > min_speed_lane_detection_;
+
+	for(int side = 0; side < 2; ++side) {
+		const int quality = side == 0 ? result_.left_quality_ : result_.right_quality_;
+
+		if(moving) {
+			hold_[side] = quality >= 2 && wrong_probability_[side] < max_hold_wrong_probability_;
+		}
+
+		const bool held = !moving && hold_[side] && quality < 2;
+
+		(side == 0 ? debug_.left : debug_.right).held = held;
+
+		if(!held) {
+			continue;
+		}
+
+		if(side == 0) {
+			result_.left_curve_        = moving_result_.left_curve_;
+			result_.left_view_range_   = moving_result_.left_view_range_;
+			result_.left_quality_      = moving_result_.left_quality_;
+			result_.left_type_         = moving_result_.left_type_;
+			result_.left_color_        = moving_result_.left_color_;
+			result_.left_dual_         = moving_result_.left_dual_;
+			result_.left_marker_width_ = moving_result_.left_marker_width_;
+		} else {
+			result_.right_curve_        = moving_result_.right_curve_;
+			result_.right_view_range_   = moving_result_.right_view_range_;
+			result_.right_quality_      = moving_result_.right_quality_;
+			result_.right_type_         = moving_result_.right_type_;
+			result_.right_color_        = moving_result_.right_color_;
+			result_.right_dual_         = moving_result_.right_dual_;
+			result_.right_marker_width_ = moving_result_.right_marker_width_;
+		}
+	}
+
+	if(moving) {
+		moving_result_ = result_;
+	}
+}
+
+LaneResult LaneDetector::buildResult() const {
 	LaneResult result;
 
 	result.left_curve_       = removeInflection(left_lane_out_, left_view_range_out_);
@@ -1631,6 +1676,9 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 	debug_.right.wrong_probability = wrong_probability_[1];
 	debug_.left.gate_curve         = left_lane_out_;
 	debug_.right.gate_curve        = right_lane_out_;
+
+	result_ = buildResult();
+	holdStoppedLanes();
 
 	if(!visualization_) {
 		return;

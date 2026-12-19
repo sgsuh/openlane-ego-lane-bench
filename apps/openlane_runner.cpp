@@ -237,6 +237,7 @@ nlohmann::json toJson(const egolane::LaneQualityDebug& side) {
 	                  {"outer_saturation", side.band.outer_saturation}}},
 	        {"wrong_probability", side.wrong_probability},
 	        {"gate_curve", side.gate_curve},
+	        {"held", side.held},
 	        {"line_fallback", side.line_fallback}};
 }
 
