@@ -210,6 +210,7 @@ class LaneDetector {
 	const int   min_inner_line_frames_              = 3;
 	const float max_inner_line_offset_change_       = 0.2f;
 	const float inner_line_track_width_             = 0.3f;
+	const float min_inward_correction_              = 0.3f;  // roi correction toward the vehicle that drops the tracked points
 
 	// Image bands beside an output curve (measureLaneBands): longitudinal range and step, lateral offsets [m]
 	const float                band_min_distance_ = 8.0f;

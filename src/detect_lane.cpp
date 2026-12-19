@@ -1271,11 +1271,27 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 
 	if(lane_detection_state_ == 1 && start_lane_detection_) {
 		if(lane_change_flag_ == 0 && tar_seam_area_flag_ == 0) {
+			const float old_left_offset  = curve_param_.left_curve_[3];
+			const float old_right_offset = curve_param_.right_curve_[3];
+
 			corrected_position = feature_selection_->correctTrackROI(curve_param_.left_curve_, curve_param_.right_curve_, left_lane_quality_, right_lane_quality_);
 
 			// If the dual lane flag is changed, set corrected position flag
 			corrected_position |= (left_dual_lane_flag_ != left_dual_lane_flag_prev_);
 			corrected_position |= ((right_dual_lane_flag_ != right_dual_lane_flag_prev_) << 1);
+
+			// When the correction moves a side inward from a too wide lane (the track was on the outer of two parallel
+			// lines), the tracked feature points still lie on the outer line and pull the fit back there: drop them.
+			// Other corrections keep them, since they also hold the track when the histogram peak is wrong.
+			if(old_left_offset - old_right_offset > max_lane_width_without_inner_check_) {
+				if((corrected_position & 0x01) && curve_param_.left_curve_[3] < old_left_offset - min_inward_correction_) {
+					curve_param_.left_track_valid_ = 0;
+				}
+
+				if((corrected_position & 0x02) && curve_param_.right_curve_[3] > old_right_offset + min_inward_correction_) {
+					curve_param_.right_track_valid_ = 0;
+				}
+			}
 		}
 
 		// Select left lane features
