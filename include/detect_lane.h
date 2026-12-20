@@ -12,6 +12,7 @@
 #include "fit_lane_curve.h"
 #include "output_gate.h"
 #include "predict_undetected_lane.h"
+#include "promote_model.h"
 #include "preprocess_image.h"
 #include "recognize_lane_color.h"
 #include "recognize_lane_type.h"
@@ -78,6 +79,8 @@ struct LaneQualityDebug {
 	float line_fallback;           // mean abs residual of the line that replaced an over-curved fit, -1 if none
 	std::array<float, 4> gate_curve;  // output curve the gate and the bands use (the reported curve before an S shape is replaced)
 	int   held;                    // 1: stopped, and the output of the last moving frame is reported (holdStoppedLanes)
+	float promote_probability;     // held-back lane model: probability that the lane is correct (-1 if not a candidate)
+	int   promoted;                // 1: held-back lane reported with its tracked curve (promoteHeldBackLanes)
 };
 
 struct LaneDebug {
@@ -130,6 +133,10 @@ class LaneDetector {
 	// Report lanes the output gate finds likely wrong with quality 1 (default on)
 	void setOutputGate(bool enable) { output_gate_ = enable; }
 
+	// Report held-back lanes the held-back lane model finds likely correct (default on). Only the output changes,
+	// so a run with it off gives the training rows of both models
+	void setPromotion(bool enable) { promote_ = enable; }
+
 	// Replace curve fits beyond the curvature limit by a line when its mean absolute residual is below this [m] (0: off, default 0.1)
 	void setLineFallback(float max_residual);
 
@@ -149,6 +156,7 @@ class LaneDetector {
 	// Sample the intensity image beside an output curve (position: 0 left, 1 right)
 	LaneResult buildResult() const;
 	void       holdStoppedLanes();
+	void       promoteHeldBackLanes();
 	LaneBands measureLaneBands(const std::array<float, 4>& curve, float view_range, int position) const;
 
 	// Output view range of a reported lane from the smoothed and this frame's view range, and the frames since quality 0
@@ -223,6 +231,7 @@ class LaneDetector {
 	const std::array<float, 3> band_offsets_      = {0.25f, 0.4f, 0.6f};
 
 	bool output_gate_ = true;
+	bool promote_     = true;
 
 	// Consecutive frames each side (0 left, 1 right) has been reported before the gate, and the gate probability
 	int   reported_age_[2]      = {0, 0};
@@ -236,6 +245,12 @@ class LaneDetector {
 	LaneResult  moving_result_{};
 	bool        hold_[2]                    = {false, false};
 	const float max_hold_wrong_probability_ = 0.5f;
+
+	// A lane with a valid fit held back only by the score lag, the kalman init frame or the smoothed view range is
+	// reported with its tracked curve when the held-back lane model finds it likely correct (promoteHeldBackLanes)
+	int         held_back_frames_[2]       = {0, 0};
+	int         frames_since_reported_[2]  = {99, 99};
+	const float promote_score_threshold_   = 25.0f;  // LaneReliabilityDecision quality 2 score (raw or smoothed)
 
 	// Half width of the search window for a lost side, one lane width from the reliable opposite lane [m]
 	const float lost_lane_search_width_ = 1.0f;

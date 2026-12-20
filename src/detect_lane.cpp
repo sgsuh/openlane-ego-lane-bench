@@ -428,6 +428,100 @@ static std::array<float, 4> removeInflection(const std::array<float, 4>& curve, 
 	return {0.0f, c2 + 1.5f * c3 * l, curve[2] - 0.6f * c3 * l * l, curve[3] + 0.05f * c3 * l * l * l};
 }
 
+// Lanes with a valid fit that the tracker holds back only by the smoothed score (score lag), the kalman init frame
+// or the smoothed view range below min_reliable_view_range_ are reported with this frame's tracked curve and fitted
+// view range when PromoteModel finds them likely correct. The output curve of such a lane is otherwise the last
+// reported one. Only the output changes; tracking, the gate and the hold are unaffected.
+void LaneDetector::promoteHeldBackLanes() {
+	const LaneQualityDebug* dbg[2]       = {&debug_.left, &debug_.right};
+	const int quality[2]                 = {result_.left_quality_, result_.right_quality_};
+	const float out_view_range[2]        = {result_.left_view_range_, result_.right_view_range_};
+	const int dual[2]                    = {result_.left_dual_, result_.right_dual_};
+	const bool fitting                   = start_lane_detection_ && vehicle_speed_ > min_speed_lane_detection_;
+
+	for(int side = 0; side < 2; ++side) {
+		LaneQualityDebug& d = side == 0 ? debug_.left : debug_.right;
+		d.promote_probability = -1.0f;
+		d.promoted            = 0;
+
+		frames_since_reported_[side] = quality[side] >= 2 ? 0 : frames_since_reported_[side] + 1;
+
+		// Held-back stage ('a' score lag, 'c' kalman init frame, 'd' short view range; tools/gate/promote.py stage())
+		int stage = 0;
+		const bool gated = quality[side] == 1 && wrong_probability_[side] > OutputGateModel::threshold;
+
+		if(fitting && dbg[side]->num_detected_feature > 0 && dbg[side]->valid_flag && !gated) {
+			const auto& e = dbg[side]->prediction_error;
+
+			if(quality[side] == 1 && dbg[side]->score >= promote_score_threshold_ && out_view_range[side] < min_reliable_view_range_) {
+				stage = 'd';
+			} else if(quality[side] < 2) {
+				if(std::abs(e[0] - 1.0f) < 1e-6f && std::abs(e[3] - 1.0f) < 1e-6f) {
+					stage = 'c';
+				} else if(dbg[side]->raw_score >= promote_score_threshold_) {
+					stage = 'a';
+				}
+			}
+		}
+
+		held_back_frames_[side] = stage ? held_back_frames_[side] + 1 : 0;
+
+		if(!stage || dbg[side]->view_range < min_reliable_view_range_) {
+			continue;
+		}
+
+		std::array<float, 4> c = dbg[side]->track_curve;
+		const float shift      = dual[side] ? (dual_lane_draw_width_ + nominal_marker_width_) / 2.0f : nominal_marker_width_ / 2.0f;
+		c[3] += side == 0 ? shift : -shift;
+		const auto y = [&c](float x) { return ((c[0] * x + c[1]) * x + c[2]) * x + c[3]; };
+		const auto& e = dbg[side]->prediction_error;
+
+		std::array<float, kNumPromoteFeatures> v;
+		v[kPromoteViewRange]           = dbg[side]->view_range;
+		v[kPromoteFitViewRange]        = dbg[side]->view_range;
+		v[kPromoteOutViewRange]        = out_view_range[side];
+		v[kPromoteAbsHeading]          = std::abs(c[2]);
+		v[kPromoteAbsCurvature]        = std::abs(c[1]);
+		v[kPromoteFarBend]             = std::abs(y(30.0f) - y(12.0f) - 18.0f * c[2]);
+		v[kPromoteOffset12]            = side == 0 ? y(12.0f) : -y(12.0f);
+		v[kPromoteLaneFeatures]        = dbg[side]->num_lane_feature;
+		v[kPromoteDetectedFeatures]    = dbg[side]->num_detected_feature;
+		v[kPromoteInliers]             = dbg[side]->num_inlier_points;
+		v[kPromoteInlierRatio]         = dbg[side]->inlier_ratio;
+		v[kPromoteRawScore]            = dbg[side]->raw_score;
+		v[kPromoteScore]               = dbg[side]->score;
+		v[kPromoteSpeed]               = vehicle_speed_;
+		v[kPromoteOtherReported]       = quality[1 - side] >= 2;
+		v[kPromoteOffsetError]         = std::abs(e[3]);
+		v[kPromoteHeadingError]        = std::abs(e[2]);
+		v[kPromoteHeldFrames]          = held_back_frames_[side];
+		v[kPromoteFramesSinceReported] = frames_since_reported_[side];
+		v[kPromoteDetectionMode]       = debug_.detection_mode;
+		v[kPromoteParallel]            = debug_.parallel_flag;
+		v[kPromoteScoreLag]            = stage == 'a';
+		v[kPromoteKalmanInit]          = stage == 'c';
+		v[kPromoteShortViewRange]      = stage == 'd';
+
+		d.promote_probability = PromoteModel::probability(v);
+
+		if(!promote_ || d.promote_probability < PromoteModel::threshold) {
+			continue;
+		}
+
+		d.promoted = 1;
+
+		if(side == 0) {
+			result_.left_curve_      = c;
+			result_.left_view_range_ = dbg[side]->view_range;
+			result_.left_quality_    = 2;
+		} else {
+			result_.right_curve_      = c;
+			result_.right_view_range_ = dbg[side]->view_range;
+			result_.right_quality_    = 2;
+		}
+	}
+}
+
 // The lanes are not fitted while the vehicle is stopped (speed gate), so a lane seen up to the stop is usually lost.
 // Report a side unchanged from the last moving frame while stopped, if it was reported there with an output gate
 // probability below max_hold_wrong_probability_: a lane still confident at the low speed before the stop.
@@ -1679,6 +1773,7 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 
 	result_ = buildResult();
 	holdStoppedLanes();
+	promoteHeldBackLanes();
 
 	if(!visualization_) {
 		return;

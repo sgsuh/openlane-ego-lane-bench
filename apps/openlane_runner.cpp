@@ -27,6 +27,7 @@ struct Options {
 	unsigned int seed        = 0;
 	bool        debug        = false;
 	bool        output_gate  = true;
+	bool        promote      = true;
 	float       line_fallback = 0.1f;
 	fs::path    save_vis_dir;
 };
@@ -53,6 +54,7 @@ void printUsage(const char* program) {
 	          << "  --intensity <bg|rg>   Intensity image channels: (B+G)/2 or (R+G)/2 (default: rg)\n"
 	          << "  --lane-reference <r>  Output curve position: inner (marking inner edge) or center (default: center)\n"
 	          << "  --output-gate <on|off> Report lanes the output gate finds likely wrong with quality 1 (default: on)\n"
+	          << "  --promote <on|off>    Report lanes held back by the score lag, the kalman init frame or the smoothed view range when the held-back lane model finds them likely correct (default: on)\n"
 	          << "  --line-fallback <m>   Replace fits beyond the curvature limit (inliers to 14 m or more, inlier ratio 0.95) by a line within this mean residual [m] (default: 0.1, 0: off)\n"
 	          << "  --debug               Add the lane quality decision state to each prediction line\n"
 	          << "  --visualize           Show debug window\n"
@@ -93,6 +95,12 @@ bool parseOptions(int argc, char** argv, Options& options) {
 				throw std::runtime_error("output gate must be on or off");
 			}
 			options.output_gate = value == "on";
+		} else if(arg == "--promote") {
+			const std::string value = next();
+			if(value != "on" && value != "off") {
+				throw std::runtime_error("promote must be on or off");
+			}
+			options.promote = value == "on";
 		} else if(arg == "--line-fallback") {
 			options.line_fallback = std::stof(next());
 		} else if(arg == "--debug") {
@@ -238,6 +246,8 @@ nlohmann::json toJson(const egolane::LaneQualityDebug& side) {
 	        {"wrong_probability", side.wrong_probability},
 	        {"gate_curve", side.gate_curve},
 	        {"held", side.held},
+	        {"promote_probability", side.promote_probability},
+	        {"promoted", side.promoted},
 	        {"line_fallback", side.line_fallback}};
 }
 
@@ -302,6 +312,7 @@ void runSegment(const Options& options, const std::string& segment) {
 	detector.setVisualization(draw);
 	detector.setRandomSeed(options.seed);
 	detector.setOutputGate(options.output_gate);
+	detector.setPromotion(options.promote);
 	detector.setLineFallback(options.line_fallback);
 	detector.setLaneReference(options.reference == "inner" ? egolane::LaneReference::kInnerEdge : egolane::LaneReference::kMarkingCenter);
 	detector.setIntensityChannels(options.intensity == "rg" ? egolane::IntensityChannels::kRedGreen : egolane::IntensityChannels::kBlueGreen);

@@ -59,8 +59,8 @@ build/openlane_ego_lane --lane-reference inner
 # Add the state behind the lane quality decision to each line (for analysis)
 build/openlane_ego_lane --debug
 
-# Without the output gate, or without the line fallback for fits beyond the curvature limit
-build/openlane_ego_lane --output-gate off --line-fallback 0
+# Without the output gate, without the held-back lane model, or without the line fallback for fits beyond the curvature limit
+build/openlane_ego_lane --output-gate off --promote off --line-fallback 0
 ```
 
 Predictions are written to `output/<split>/<segment>.jsonl`, one line per frame.
@@ -81,6 +81,7 @@ Predictions are written to `output/<split>/<segment>.jsonl`, one line per frame.
 - `line_fallback`: mean absolute residual [m] of the line that replaced an over-curved fit in this frame, -1 if none (stale while the speed gate is closed, like `valid`)
 - `gate_curve`: the output curve the output gate and `band` use; it differs from the reported `curve` only when an S-shaped cubic is reported as its quadratic
 - `held`: 1 when the vehicle is stopped and the side reports the output of the last moving frame (see the changes below); the gate refit tools skip such lanes
+- `promote_probability`: the held-back lane model probability that a held-back lane is correct (-1 when the lane is not held back, see Output gate), and `promoted`: 1 when the lane is reported by it with its tracked curve; the gate refit tools skip such lanes
 
 ## Evaluate
 ```bash
@@ -106,12 +107,12 @@ Reported metrics:
 | scenarios | Per-scenario metrics from the OpenLane case lists (curve, night, intersection, ...) |
 
 ## Output gate
-`include/output_gate.h` holds a logistic model that reports a likely wrong lane with quality 1 (see Adaptations). Its inputs come from the detector's output, so a change in detection shifts them: refit the gate on the training split after such a change. The detector writes the gate probability of every lane it reports before the gate (`wrong_probability` in the `--debug` output), so a gated run also gives the result without the gate.
+`include/output_gate.h` holds a logistic model that reports a likely wrong lane with quality 1 (see Adaptations). `include/promote_model.h` holds a second one that reports a held-back lane (a valid fit not reported because of the smoothed score, the Kalman start frame or the smoothed view range) with its tracked curve when it is likely correct. Their inputs come from the detector's output, so a change in detection shifts them: refit both on the training split after such a change. The detector writes the gate probability of every lane it reports before the gate (`wrong_probability` in the `--debug` output), so a gated run also gives the result without the gate. The held-back lane model changes only the output, so one `--debug` run with `--promote off` gives the training rows of both models.
 
 ```bash
 # 1. --debug runs of the changed detector on both splits (training: about 3-4 h from an external drive)
-build/openlane_ego_lane --split training --debug --output output/train_x
-build/openlane_ego_lane --split validation --debug --output output/val_x
+build/openlane_ego_lane --split training --debug --promote off --output output/train_x
+build/openlane_ego_lane --split validation --debug --promote off --output output/val_x
 
 # 2. Inputs and outcome (without the gate) of every lane reported before the gate: <run>/gate_rows.pkl
 python3 tools/gate/collect.py output/train_x --split training
@@ -125,6 +126,15 @@ python3 tools/gate/write_header.py output/train_x/gate.json --note "<commit>, se
 cmake --build build
 build/openlane_ego_lane --split validation --debug --output output/val_y
 python3 tools/gate/check.py output/val_y/validation output/train_x/gate.json
+
+# 5. Held-back lane model: rows (each held-back lane scored as if reported), fit, header, check
+python3 tools/gate/promote.py collect output/train_x --split training
+python3 tools/gate/promote.py collect output/val_x
+python3 tools/gate/promote.py train output/train_x output/val_x --out output/train_x/promote.json --threshold 0.5
+python3 tools/gate/promote.py header output/train_x/promote.json --note "<commit>, seed 0" > include/promote_model.h
+cmake --build build
+build/openlane_ego_lane --split validation --debug --promote off --output output/val_z
+python3 tools/gate/promote.py check output/val_z output/train_x/promote.json
 ```
 The validation numbers of step 3 are offline; confirm the refit over seeds 0/1/2 on the validation split before keeping it.
 
@@ -172,6 +182,7 @@ python3 tools/evaluate.py --data-root /data/openlane-dev --pred output/dev/valid
 - The tracking roi correction compares the peaks of the lane feature histogram, which holds the lateral positions of feature starts closer than 10 m, with each curve at 7 m instead of at 0 m, and shifts the curve sideways by the difference, keeping its heading and curvature (it used to set the offset to the peak, zero the shape or copy the other side's, and restart the Kalman filter). On curves and with a heading, the offset at 0 m differs from the peak by more than 0.2 m on a correctly tracked lane, so the correction fired on good tracks and the restarted filter dropped the lane for a few frames. On the full validation split seed 0, corrections of a reported lane on curves fall from 304 to 115 and the ground truth frames lost after them from 1,189 to 572 (all scenarios). Over seeds 0/1/2, F1 rises from 0.660 / 0.659 / 0.656 to 0.668 / 0.665 / 0.664 (precision 0.826 -> 0.823, recall 0.547 -> 0.559), curve F1 from 0.631 to 0.656; night F1 falls from 0.624 to 0.618 and the 30-40 m lateral error rises from 0.143 to 0.146 m. A reference distance of 6 m gives 0.665 (precision 0.822), 9 m 0.665 (seed 0); the reference distance alone or the shape alone gains less.
 - While the vehicle is stopped (3 km/h or less, where the lanes are not fitted), a side reported in the last moving frame with an output gate probability below 0.5 keeps being reported unchanged. Holding every such lane added about as many false positives as true positives: stopped scenes at intersections often have no ego lane label. The gate probability of the last moving frame separates them (most lanes reach a stop with a probability above 0.5, since the gate weighs low speed as a risk). On the full validation split (seeds 0/1/2), F1 rises from 0.668 / 0.665 / 0.664 to 0.679 / 0.673 / 0.670 (precision 0.823 -> 0.825, recall 0.559 -> 0.570), intersection F1 from 0.474 to 0.495 and extreme weather F1 from 0.547 to 0.578; the 10-20 m lateral error rises from 0.094 to 0.096 m. The validation stops come from few segments, so the same rule was checked on the training split (748b9c9 run, 798 segments, offline): F1 0.646 -> 0.653 with precision 0.803 -> 0.804; a limit of 0.6 or no limit lowers precision on both splits (training 0.794 / 0.788).
 - Lanes are searched from the first moving frame of a segment. The lane feature histogram used to collect 10 moving frames first; it is a running average normalized every frame, so its peaks are usable after one. Every segment lost its first 9 frames, 5% of the ground truth side-frames, and 45% of those frames have a ground truth ego lane. On the full validation split (seeds 0/1/2), F1 rises from 0.679 / 0.673 / 0.670 to 0.691 / 0.693 / 0.694 (precision 0.825 -> 0.825, recall 0.570 -> 0.597), with the same lateral error. The first 20 frames of the segments gain about 1,100 true positives and 170 false positives per seed; later frames change both ways (a different start changes the tracks), by -430 to +120 true positives. Intersection F1 rises from 0.495 to 0.522, night from 0.618 to 0.638, extreme weather from 0.578 to 0.599. A warm-up of 3, 5 or 7 frames gains less (seed 0: 0.681, 0.683, 0.678).
+- A lane with a valid fit can still be held back: by the smoothed quality score (it lags a new or recovered track), by the start frame of the Kalman filter, or by the smoothed output view range below 14 m. These held-back lanes were 13% of the ground truth side-frames, and reporting them all is mostly wrong; their output curve was also the last reported one, not the current track. A second logistic model (`include/promote_model.h`, 24 inputs: fit, score, prediction error, curve shape, speed, held-back stage and frame counts) now reports a held-back lane with its tracked curve and the view range fitted in this frame when its probability of being correct is at least 0.5 (`--promote off` disables it). It was fit on the training split, where 38% of the 13,918 held-back lanes with a fitted view range of 14 m or more are correct. At the same time the output gate was refit on the current detector and its threshold lowered from 0.70 to 0.60 (both thresholds chosen on the training split, where F1 is flat over 0.55-0.70 and 0.4-0.6). On the full validation split (seeds 0/1/2), F1 rises from 0.691 / 0.693 / 0.694 to 0.708 / 0.712 / 0.713 (precision 0.825 -> 0.831, recall 0.597 -> 0.621), higher in every scenario (curve 0.662 -> 0.678, extreme weather 0.599 -> 0.628, intersection 0.522 -> 0.541, night 0.638 -> 0.661); the 10-20 / 30-40 m lateral error rises from 0.097 / 0.144 to 0.099 / 0.153 m. The held-back lane model alone (old gate, seed 0) gives 0.7065 with precision 0.820, as predicted offline; the refit gate alone gives about +0.001 F1 and +0.006 precision (offline).
 - Lane width defaults and limits follow US roads (3.7 m default, 2.5–5.0 m range).
 - The detector assumes a flat road, so accuracy is expected to drop on slopes.
 

@@ -29,8 +29,13 @@ def held(line, side):
     return line["debug"][side].get("held", 0) == 1
 
 
+def promoted(line, side):
+    """True if a held-back lane was reported by the held-back lane model (not by the tracker, no gate input)."""
+    return line["debug"][side].get("promoted", 0) == 1
+
+
 def reported_before_gate(line, side):
-    return not held(line, side) and (line[side]["quality"] >= 2 or gated(line, side))
+    return not held(line, side) and not promoted(line, side) and (line[side]["quality"] >= 2 or gated(line, side))
 
 
 def ungate(line):
