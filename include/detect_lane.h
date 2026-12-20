@@ -251,6 +251,7 @@ class LaneDetector {
 	int         held_back_frames_[2]       = {0, 0};
 	int         frames_since_reported_[2]  = {99, 99};
 	const float promote_score_threshold_   = 25.0f;  // LaneReliabilityDecision quality 2 score (raw or smoothed)
+	const float max_promoted_view_range_   = 20.0f;  // a new track is less accurate far ahead [m]
 
 	// Half width of the search window for a lost side, one lane width from the reliable opposite lane [m]
 	const float lost_lane_search_width_ = 1.0f;

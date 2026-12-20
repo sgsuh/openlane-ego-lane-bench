@@ -430,8 +430,8 @@ static std::array<float, 4> removeInflection(const std::array<float, 4>& curve, 
 
 // Lanes with a valid fit that the tracker holds back only by the smoothed score (score lag), the kalman init frame
 // or the smoothed view range below min_reliable_view_range_ are reported with this frame's tracked curve and fitted
-// view range when PromoteModel finds them likely correct. The output curve of such a lane is otherwise the last
-// reported one. Only the output changes; tracking, the gate and the hold are unaffected.
+// view range, at most max_promoted_view_range_, when PromoteModel finds them likely correct. The output curve of
+// such a lane is otherwise the last reported one. Only the output changes; tracking, the gate and the hold are unaffected.
 void LaneDetector::promoteHeldBackLanes() {
 	const LaneQualityDebug* dbg[2]       = {&debug_.left, &debug_.right};
 	const int quality[2]                 = {result_.left_quality_, result_.right_quality_};
@@ -512,11 +512,11 @@ void LaneDetector::promoteHeldBackLanes() {
 
 		if(side == 0) {
 			result_.left_curve_      = c;
-			result_.left_view_range_ = dbg[side]->view_range;
+			result_.left_view_range_ = std::min(dbg[side]->view_range, max_promoted_view_range_);
 			result_.left_quality_    = 2;
 		} else {
 			result_.right_curve_      = c;
-			result_.right_view_range_ = dbg[side]->view_range;
+			result_.right_view_range_ = std::min(dbg[side]->view_range, max_promoted_view_range_);
 			result_.right_quality_    = 2;
 		}
 	}
