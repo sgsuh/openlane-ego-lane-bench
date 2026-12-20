@@ -42,7 +42,7 @@ class FeatureSelection {
 	float computeSigmaLane(float x);
 	float computeMaximumDetectionRange(std::shared_ptr<CameraCalibration>& cam_calib, std::vector<LaneFeature>& lane_feature, std::array<float, 4>& curve_param);
 
-	const int num_histogram_frame_               = 10;
+	const int num_histogram_frame_               = 1;  // moving frames before lanes are searched (originally 10)
 	const int histogram_width_                   = 700;
 	const int histogram_unit_                    = 10;
 	const int histogram_roi_selection_threshold_ = 15;
