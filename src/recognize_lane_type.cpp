@@ -10,7 +10,7 @@ LaneTypeRecognizer::LaneTypeRecognizer() {
 LaneTypeRecognizer::~LaneTypeRecognizer() {
 }
 
-int LaneTypeRecognizer::recognizeLaneType(std::shared_ptr<CameraCalibration>& cam_calib, std::vector<LaneFeature>& lane_feature, std::array<float, 4>& lane_param, int lane_color) {
+int LaneTypeRecognizer::recognizeLaneType(std::shared_ptr<CameraCalibration>& cam_calib, std::vector<LaneFeature>& lane_feature, const std::vector<LaneFeature>& clustered_feature, std::array<float, 4>& lane_param, int lane_color) {
 	int num_lane_feature = lane_feature.size();
 
 	float min_u;
@@ -73,19 +73,21 @@ int LaneTypeRecognizer::recognizeLaneType(std::shared_ptr<CameraCalibration>& ca
 		}
 	}
 
-	// Compute the ratio of the number of feature points to the height of the region
-	float feature_ratio = feature_length / static_cast<float>(lane_length);
+	// Share of the rows of the region covered by on-curve points of all clustered features
+	last_stats_.rows_all = countOnCurveRows(cam_calib, clustered_feature, lane_param);
+
+	float feature_ratio = lane_length > 0 ? last_stats_.rows_all / static_cast<float>(lane_length) : feature_length / static_cast<float>(lane_length);
 
 	int lane_type;
 
 	const float solid_ratio = lane_color == lane_color_yellow_ ? dotted_lane_ratio_yellow_ : dotted_lane_ratio_;
 
-	if(feature_ratio > solid_ratio) {
+	if(feature_length == 0) {
+		// None: no selected feature on the curve (the solid gate of the reliability decision relies on this)
+		lane_type = lane_type_none_;
+	} else if(feature_ratio > solid_ratio) {
 		// Solid line
 		lane_type = lane_type_solid_;
-	} else if(feature_ratio == 0.0f) {
-		// None
-		lane_type = lane_type_none_;
 	} else {
 		// Dotted line
 		lane_type = lane_type_dotted_;
@@ -96,6 +98,52 @@ int LaneTypeRecognizer::recognizeLaneType(std::shared_ptr<CameraCalibration>& ca
 	last_stats_.on_curve = feature_length;
 
 	return lane_type;
+}
+
+int LaneTypeRecognizer::countOnCurveRows(std::shared_ptr<CameraCalibration>& cam_calib, const std::vector<LaneFeature>& lane_feature, const std::array<float, 4>& lane_param) const {
+	float min_u;
+	float min_v;
+	float max_u;
+	float max_v;
+
+	cam_calib->convertWorld2Image(static_cast<float>(lane_type_recog_min_distance_), 0.0f, min_u, min_v);
+	cam_calib->convertWorld2Image(static_cast<float>(lane_type_recog_max_distance_), 0.0f, max_u, max_v);
+	min_v = std::min(min_v, static_cast<float>(g_image_quarter_height - 1));
+
+	const int top    = static_cast<int>(max_v);
+	const int bottom = static_cast<int>(min_v);
+
+	if(bottom < top) {
+		return 0;
+	}
+
+	std::vector<char> covered(bottom - top + 1, 0);
+
+	for(const auto& feature : lane_feature) {
+		if(feature.roi_ > 0) {
+			continue;
+		}
+
+		for(int j = 0; j < feature.length_line_; ++j) {
+			const int v = feature.point_y_[j];
+
+			if(v < top || v > bottom) {
+				continue;
+			}
+
+			float world_x;
+			float world_y;
+			cam_calib->convertImage2World(static_cast<float>(feature.point_x_[j]), static_cast<float>(v), world_x, world_y);
+
+			const float y = ((lane_param[0] * world_x + lane_param[1]) * world_x + lane_param[2]) * world_x + lane_param[3];
+
+			if(std::abs(y - world_y) < lane_type_recognition_y_error_) {
+				covered[v - top] = 1;
+			}
+		}
+	}
+
+	return static_cast<int>(std::count(covered.begin(), covered.end(), 1));
 }
 
 int LaneTypeRecognizer::trackLaneType(int lane_type, int lane_pos) {

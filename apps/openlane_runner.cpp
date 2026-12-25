@@ -257,7 +257,10 @@ nlohmann::json toJson(const egolane::LaneQualityDebug& side) {
 	                  {"in_range", side.type_stats.in_range},
 	                  {"max_x", side.type_stats.max_x},
 	                  {"history", side.type_stats.history_size},
-	                  {"dotted_votes", side.type_stats.dotted_votes}}}};
+	                  {"dotted_votes", side.type_stats.dotted_votes},
+	                  {"rows_selected", side.type_stats.rows_selected},
+	                  {"rows_inner", side.type_stats.rows_inner},
+	                  {"rows_all", side.type_stats.rows_all}}}};
 }
 
 nlohmann::json toJson(const egolane::LaneDebug& debug) {
