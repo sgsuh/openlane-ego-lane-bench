@@ -10,7 +10,7 @@ LaneTypeRecognizer::LaneTypeRecognizer() {
 LaneTypeRecognizer::~LaneTypeRecognizer() {
 }
 
-int LaneTypeRecognizer::recognizeLaneType(std::shared_ptr<CameraCalibration>& cam_calib, std::vector<LaneFeature>& lane_feature, std::array<float, 4>& lane_param) {
+int LaneTypeRecognizer::recognizeLaneType(std::shared_ptr<CameraCalibration>& cam_calib, std::vector<LaneFeature>& lane_feature, std::array<float, 4>& lane_param, int lane_color) {
 	int num_lane_feature = lane_feature.size();
 
 	float min_u;
@@ -38,6 +38,7 @@ int LaneTypeRecognizer::recognizeLaneType(std::shared_ptr<CameraCalibration>& ca
 
 	// Count the number of feature points
 	int feature_length = 0;
+	last_stats_        = LaneTypeStats{};
 
 	for(int index_i = 0; index_i < num_lane_feature; ++index_i) {
 		for(int index_j = 0; index_j < lane_feature[index_i].length_line_; ++index_j) {
@@ -55,6 +56,15 @@ int LaneTypeRecognizer::recognizeLaneType(std::shared_ptr<CameraCalibration>& ca
 				// Compute the y-coordinate of the lane curve
 				float test = c3 * std::pow(world_x, 3) + c2 * std::pow(world_x, 2) + c1 * world_x + c0;
 
+				last_stats_.in_range++;
+				if(std::abs(test - world_y) < 0.3f) {
+					last_stats_.near_curve++;
+				}
+				if(std::abs(test - world_y) < error_y) {
+					last_stats_.on_curve_far += world_x > 15.0f;
+					last_stats_.max_x = std::max(last_stats_.max_x, world_x);
+				}
+
 				// If the distance between the feature point and the lane curve is within the threshold
 				if(std::abs(test - world_y) < error_y) {
 					feature_length++;
@@ -68,7 +78,9 @@ int LaneTypeRecognizer::recognizeLaneType(std::shared_ptr<CameraCalibration>& ca
 
 	int lane_type;
 
-	if(feature_ratio > dotted_lane_ratio_) {
+	const float solid_ratio = lane_color == lane_color_yellow_ ? dotted_lane_ratio_yellow_ : dotted_lane_ratio_;
+
+	if(feature_ratio > solid_ratio) {
 		// Solid line
 		lane_type = lane_type_solid_;
 	} else if(feature_ratio == 0.0f) {
@@ -78,6 +90,10 @@ int LaneTypeRecognizer::recognizeLaneType(std::shared_ptr<CameraCalibration>& ca
 		// Dotted line
 		lane_type = lane_type_dotted_;
 	}
+
+	last_stats_.raw_type = lane_type;
+	last_stats_.rows     = lane_length;
+	last_stats_.on_curve = feature_length;
 
 	return lane_type;
 }
@@ -98,12 +114,19 @@ int LaneTypeRecognizer::trackLaneType(int lane_type, int lane_pos) {
 	const int num_dotted = std::count(history.begin(), history.end(), lane_type_dotted_);
 	const int num_solid  = static_cast<int>(history.size()) - num_dotted;
 
-	// A tie keeps the current type
-	if(num_dotted > num_solid) {
+	// A tie keeps the current type; a short history leaves solid only with a clear dotted lead
+	const int dotted_lead = static_cast<int>(history.size()) < short_type_history_ ? min_dotted_lead_short_history_ : 1;
+
+	if(tracked == lane_type_solid_ && num_dotted - num_solid >= dotted_lead) {
 		tracked = lane_type_dotted_;
 	} else if(num_solid > num_dotted) {
 		tracked = lane_type_solid_;
 	}
+
+	stats_[lane_pos]              = last_stats_;
+	stats_[lane_pos].raw_type     = lane_type;
+	stats_[lane_pos].history_size = static_cast<int>(history.size());
+	stats_[lane_pos].dotted_votes = num_dotted;
 
 	return tracked;
 }

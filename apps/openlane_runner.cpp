@@ -248,7 +248,16 @@ nlohmann::json toJson(const egolane::LaneQualityDebug& side) {
 	        {"held", side.held},
 	        {"promote_probability", side.promote_probability},
 	        {"promoted", side.promoted},
-	        {"line_fallback", side.line_fallback}};
+	        {"line_fallback", side.line_fallback},
+	        {"type", {{"raw", side.type_stats.raw_type},
+	                  {"rows", side.type_stats.rows},
+	                  {"on_curve", side.type_stats.on_curve},
+	                  {"on_curve_far", side.type_stats.on_curve_far},
+	                  {"near_curve", side.type_stats.near_curve},
+	                  {"in_range", side.type_stats.in_range},
+	                  {"max_x", side.type_stats.max_x},
+	                  {"history", side.type_stats.history_size},
+	                  {"dotted_votes", side.type_stats.dotted_votes}}}};
 }
 
 nlohmann::json toJson(const egolane::LaneDebug& debug) {

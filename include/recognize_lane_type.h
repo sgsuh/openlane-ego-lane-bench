@@ -9,12 +9,26 @@
 #include "common.h"
 
 namespace egolane {
+// Inputs of the last single-frame type decision, for analysis only
+struct LaneTypeStats {
+	int   raw_type      = 0;     // single-frame type (0 none, 1 solid, 2 dotted)
+	int   rows          = 0;     // image rows of the recognition range (denominator of the ratio)
+	int   on_curve      = 0;     // feature points within lane_type_recognition_y_error_ of the curve (numerator)
+	int   on_curve_far  = 0;     // part of on_curve beyond 15 m
+	int   near_curve    = 0;     // feature points within 0.3 m of the curve
+	int   in_range      = 0;     // feature points in the row range, any distance to the curve
+	float max_x         = 0.0f;  // farthest on-curve feature point [m]
+	int   history_size  = 0;     // votes in the type history after this frame
+	int   dotted_votes  = 0;
+};
+
 class LaneTypeRecognizer {
    public:
 	LaneTypeRecognizer();
 	virtual ~LaneTypeRecognizer();
 
-	int recognizeLaneType(std::shared_ptr<CameraCalibration>& cam_calib, std::vector<LaneFeature>& lane_feature, std::array<float, 4>& lane_param);
+	// lane_color: color of the side in this frame (LaneColorRecognizer, 1 = yellow)
+	int recognizeLaneType(std::shared_ptr<CameraCalibration>& cam_calib, std::vector<LaneFeature>& lane_feature, std::array<float, 4>& lane_param, int lane_color);
 	// Type of a side by majority over its last recognized types (lane_pos: 0 left, 1 right)
 	int trackLaneType(int lane_type, int lane_pos);
 
@@ -23,6 +37,9 @@ class LaneTypeRecognizer {
 
 	// Hand the type of a side to the other after a lane change, and forget it on the old side
 	void moveLaneType(int from_pos, int to_pos);
+
+	LaneTypeStats last_stats_;           // set by recognizeLaneType
+	std::array<LaneTypeStats, 2> stats_;  // per side, completed by trackLaneType
 
 	const int lane_type_none_   = 0;
 	const int lane_type_solid_  = 1;
@@ -39,6 +56,14 @@ class LaneTypeRecognizer {
 	// marking is solid. Lowered from 0.75: on OpenLane, dashed markings stay below 0.5 and solid
 	// markings have a median of about 0.6.
 	const float dotted_lane_ratio_             = 0.4f;
+	// Yellow markings are mostly solid on OpenLane (88% of the yellow lanes), and their features cover fewer rows
+	const float dotted_lane_ratio_yellow_      = 0.3f;
+	const int   lane_color_yellow_             = 1;
+
+	// While the history is short, switching from solid to dotted needs this lead of dotted votes: the single-frame
+	// decision calls a solid marking dotted far more often than the reverse
+	const int min_dotted_lead_short_history_ = 2;
+	const int short_type_history_            = 10;
 
 	std::array<std::deque<int>, 2> type_history_;
 	std::array<int, 2>             tracked_lane_type_;

@@ -81,6 +81,7 @@ struct LaneQualityDebug {
 	int   held;                    // 1: stopped, and the output of the last moving frame is reported (holdStoppedLanes)
 	float promote_probability;     // held-back lane model: probability that the lane is correct (-1 if not a candidate)
 	int   promoted;                // 1: held-back lane reported with its tracked curve (promoteHeldBackLanes)
+	LaneTypeStats type_stats;      // single-frame lane type decision (LaneTypeRecognizer::stats_)
 };
 
 struct LaneDebug {

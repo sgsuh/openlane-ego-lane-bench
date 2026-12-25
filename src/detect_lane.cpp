@@ -1607,11 +1607,11 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 		}
 	}
 
-	int left_lane_type = lane_type_recognizer_->recognizeLaneType(camera_calibration_, left_detected_lane_feature_, curve_param_.left_curve_);
+	int left_lane_type = lane_type_recognizer_->recognizeLaneType(camera_calibration_, left_detected_lane_feature_, curve_param_.left_curve_, left_lane_color_);
 
 	left_lane_type_ = lane_type_recognizer_->trackLaneType(left_lane_type, 0);
 
-	int right_lane_type = lane_type_recognizer_->recognizeLaneType(camera_calibration_, right_detected_lane_feature_, curve_param_.right_curve_);
+	int right_lane_type = lane_type_recognizer_->recognizeLaneType(camera_calibration_, right_detected_lane_feature_, curve_param_.right_curve_, right_lane_color_);
 
 	right_lane_type_ = lane_type_recognizer_->trackLaneType(right_lane_type, 1);
 
@@ -1645,6 +1645,8 @@ void LaneDetector::run(cv::Mat& color_image, float vehicle_speed, float yaw_rate
 		debug_.right = {right_curve_valid_flag_, lane_curve_fitting_->invalid_reason_[1], right_solid_no_feature, num_right_lane_feature_, num_right_inner_lane_feature_, num_right_detected_feature_, num_right_inlier_points_, right_inlier_ratio_, right_view_range_, right_prediction_error_, right_solid_no_feature ? 0.0f : lane_reliability_decision_->last_raw_score_[1], right_solid_no_feature ? 0.0f : lane_reliability_decision_->last_score_[1], curve_param_.right_curve_, right_lane_track_roi_width_, (corrected_position >> 1) & 0x01};
 		debug_.left.line_fallback  = lane_curve_fitting_->line_fallback_residual_[0];
 		debug_.right.line_fallback = lane_curve_fitting_->line_fallback_residual_[1];
+		debug_.left.type_stats     = lane_type_recognizer_->stats_[0];
+		debug_.right.type_stats    = lane_type_recognizer_->stats_[1];
 	}
 
 	// If the reliability of the detected lane is 0, set the view range to 0
